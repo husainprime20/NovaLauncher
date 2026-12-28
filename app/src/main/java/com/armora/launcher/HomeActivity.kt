@@ -1,25 +1,34 @@
 package com.armora.launcher
 
 import android.app.WallpaperManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -65,6 +74,9 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var grid: RecyclerView
     private lateinit var progress: View
     private lateinit var emptyHint: TextView
+    private lateinit var searchBar: LinearLayout
+    private lateinit var searchField: EditText
+    private lateinit var searchIcon: ImageView
 
     private var palette: Palette = ThemePreset.ARMORA.palette()
     private var drawerOpen = false
@@ -72,6 +84,15 @@ class HomeActivity : AppCompatActivity() {
     private var use24Hour = true
     private var appliedScale = 1f
     private var glassSignature: String? = null
+    private var appAdapter: AppAdapter? = null
+    private var packageReceiverRegistered = false
+
+    /** Refreshes the drawer when an app is installed, removed or updated. */
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            reloadApps()
+        }
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val format24 = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -143,6 +164,9 @@ class HomeActivity : AppCompatActivity() {
         grid = findViewById(R.id.appGrid)
         progress = findViewById(R.id.drawerProgress)
         emptyHint = findViewById(R.id.drawerEmpty)
+        searchBar = findViewById(R.id.searchBar)
+        searchField = findViewById(R.id.searchField)
+        searchIcon = findViewById(R.id.searchIcon)
 
         grid.setHasFixedSize(true)
         grid.itemAnimator = null
@@ -160,6 +184,15 @@ class HomeActivity : AppCompatActivity() {
         findViewById<View>(R.id.dockGrid).setOnClickListener { openDrawer() }
         findViewById<View>(R.id.dockSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        searchField.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) = applySearch(s?.toString().orEmpty())
+        })
+        searchField.setOnEditorActionListener { _, _, _ ->
+            closeKeyboard()
+            false
         }
         scrim.setOnClickListener { closeDrawer() }
         sheet.setOnClickListener { /* swallow taps so nothing launches behind the glass */ }
@@ -188,11 +221,13 @@ class HomeActivity : AppCompatActivity() {
         scheduleNextTick()
         particles.setAnimating(!drawerOpen)
         refreshDock()
+        registerPackageReceiver()
     }
 
     override fun onPause() {
         handler.removeCallbacks(ticker)
         particles.setAnimating(false)
+        unregisterPackageReceiver()
         super.onPause()
     }
 
@@ -221,6 +256,14 @@ class HomeActivity : AppCompatActivity() {
         dockSettingsIcon.setColorFilter(palette.accent)
         sheetLabel.setTextColor(palette.accentSoft)
         emptyHint.setTextColor(palette.accentSoft)
+        searchBar.background = GradientDrawable().apply {
+            cornerRadius = dp(12f).toFloat()
+            setColor(withAlpha(palette.accent, 0.07f))
+            setStroke(dp(1f), palette.hairline)
+        }
+        searchIcon.setColorFilter(palette.accentSoft)
+        searchField.setTextColor(palette.accent)
+        searchField.setHintTextColor(palette.accentSoft)
 
         when (Prefs.companion(this)) {
             Mascot.ARMORA -> {
@@ -374,6 +417,7 @@ class HomeActivity : AppCompatActivity() {
             .start()
 
         ensureAppsLoaded()
+        applySearch(searchField.text?.toString().orEmpty())
     }
 
     private fun closeDrawer() {
@@ -388,6 +432,8 @@ class HomeActivity : AppCompatActivity() {
             .setInterpolator(DecelerateInterpolator(1.4f))
             .withEndAction { if (!drawerOpen) hideDrawerImmediately() }
             .start()
+
+        clearSearch()
     }
 
     private fun hideDrawerImmediately() {
@@ -397,18 +443,129 @@ class HomeActivity : AppCompatActivity() {
         if (!drawerOpen) particles.setAnimating(true)
     }
 
-    private fun ensureAppsLoaded() {
-        if (appsRequested) return
+    private fun ensureAppsLoaded(force: Boolean = false) {
+        if (appsRequested && !force) return
         appsRequested = true
 
         lifecycleScope.launch {
-            val apps = AppRepository.launchableApps(this@HomeActivity)
+            val apps = AppRepository.launchableApps(this@HomeActivity, forceRefresh = force)
             if (isFinishing || isDestroyed) return@launch
 
             progress.visibility = View.GONE
-            emptyHint.visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
-            grid.adapter = AppAdapter(apps) { app -> launchApp(app) }
+            val adapter = AppAdapter(
+                all = apps,
+                onAppClick = { app -> launchApp(app) },
+                onAppLongClick = { app -> showAppOptions(app) }
+            )
+            appAdapter = adapter
+            grid.adapter = adapter
+
+            emptyHint.text = getString(R.string.drawer_empty)
+            emptyHint.visibility = if (adapter.isEmpty) View.VISIBLE else View.GONE
+            applySearch(searchField.text?.toString().orEmpty())
         }
+    }
+
+    /** Re-queries the app list after an install, removal or update. */
+    private fun reloadApps() {
+        appsRequested = false
+        appAdapter = null
+        if (drawerOpen) {
+            progress.visibility = View.VISIBLE
+            ensureAppsLoaded(force = true)
+        }
+    }
+
+    // ------------------------------------------------------------------- search
+
+    /** Filters the grid in place and keeps the empty state honest. */
+    private fun applySearch(query: String) {
+        val adapter = appAdapter ?: return
+        adapter.filter(query)
+
+        emptyHint.text = getString(
+            if (query.isBlank()) R.string.drawer_empty else R.string.no_results
+        )
+        emptyHint.visibility = if (adapter.isEmpty) View.VISIBLE else View.GONE
+    }
+
+    private fun clearSearch() {
+        if (searchField.text?.isNotEmpty() == true) searchField.setText("")
+        closeKeyboard()
+        searchField.clearFocus()
+    }
+
+    private fun closeKeyboard() {
+        val manager = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        manager?.hideSoftInputFromWindow(searchField.windowToken, 0)
+    }
+
+    // -------------------------------------------------------------- app options
+
+    /** Long press: the two system actions a launcher can legally perform. */
+    private fun showAppOptions(app: AppInfo) {
+        val options = arrayOf(getString(R.string.app_info), getString(R.string.uninstall))
+        AlertDialog.Builder(this)
+            .setTitle(app.label)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> startPackageIntent(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", app.packageName, null)
+                        )
+                    )
+                    else -> startPackageIntent(
+                        Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
+                    )
+                }
+            }
+            .show()
+    }
+
+    private fun startPackageIntent(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (t: Throwable) {
+            Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun registerPackageReceiver() {
+        if (packageReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        try {
+            ContextCompat.registerReceiver(
+                this,
+                packageReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            packageReceiverRegistered = true
+        } catch (t: Throwable) {
+            packageReceiverRegistered = false
+        }
+    }
+
+    private fun unregisterPackageReceiver() {
+        if (!packageReceiverRegistered) return
+        try {
+            unregisterReceiver(packageReceiver)
+        } catch (t: Throwable) {
+            // Already gone; nothing to undo.
+        }
+        packageReceiverRegistered = false
+    }
+
+    private fun withAlpha(color: Int, fraction: Float): Int {
+        val alpha = (fraction * 255f).roundToInt().coerceIn(0, 255)
+        return (color and 0x00FFFFFF) or (alpha shl 24)
     }
 
     // --------------------------------------------------------------------- clock

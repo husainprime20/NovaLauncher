@@ -7,25 +7,54 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import java.util.Locale
 
 /**
- * Icon grid adapter with a staggered fade + rise entrance.
+ * Icon grid adapter with a staggered fade + rise entrance and in-place filtering.
  *
- * The animation is plain [View.animate] (hardware-accelerated ViewPropertyAnimator)
- * rather than an animation library, and the per-item delay is capped so a device
- * with 150 apps does not spend four seconds animating.
+ * [filter] re-derives the visible list from the immutable [all] list, so the drawer
+ * search costs one pass over the app names and no new package query. The animation is
+ * plain [View.animate] (hardware-accelerated), and the per-item delay is capped so a
+ * device with 150 apps does not spend four seconds animating.
  */
 class AppAdapter(
-    private val apps: List<AppInfo>,
-    private val onAppClick: (AppInfo) -> Unit
+    private val all: List<AppInfo>,
+    private val onAppClick: (AppInfo) -> Unit,
+    private val onAppLongClick: (AppInfo) -> Unit = {}
 ) : RecyclerView.Adapter<AppAdapter.AppViewHolder>() {
 
+    private val shown = ArrayList<AppInfo>(all.size)
+    private var query = ""
     private var lastAnimatedPosition = RecyclerView.NO_POSITION
+
+    init {
+        shown.addAll(all)
+    }
+
+    val isEmpty: Boolean get() = shown.isEmpty()
 
     class AppViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val icon: ImageView = view.findViewById(R.id.appIcon)
         val label: TextView = view.findViewById(R.id.appLabel)
         val container: View = view.findViewById(R.id.appItem)
+    }
+
+    /** Filters on the app label; an empty query restores the full list. */
+    fun filter(text: String) {
+        val next = text.trim().lowercase(Locale.getDefault())
+        if (next == query) return
+        query = next
+
+        shown.clear()
+        if (next.isEmpty()) {
+            shown.addAll(all)
+        } else {
+            for (app in all) {
+                if (app.label.lowercase(Locale.getDefault()).contains(next)) shown.add(app)
+            }
+        }
+        lastAnimatedPosition = RecyclerView.NO_POSITION
+        notifyDataSetChanged()
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
@@ -34,13 +63,17 @@ class AppAdapter(
         return AppViewHolder(view)
     }
 
-    override fun getItemCount(): Int = apps.size
+    override fun getItemCount(): Int = shown.size
 
     override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
-        val app = apps[position]
+        val app = shown[position]
         holder.label.text = app.label
         holder.icon.setImageDrawable(app.icon)
         holder.container.setOnClickListener { onAppClick(app) }
+        holder.container.setOnLongClickListener {
+            onAppLongClick(app)
+            true
+        }
         animateIn(holder.container, position)
     }
 

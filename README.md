@@ -2,7 +2,8 @@
 
 An ultra-lightweight Android home screen launcher: painted aurora wallpaper, an ambient
 particle layer, a floating glass taskbar, a companion character, and an app drawer that
-opens instantly. Five themes, four falling effects, all switchable in-app.
+opens instantly. Five themes, four falling effects, drawer search, app long-press actions,
+and a real settings screen — all switchable in-app.
 
 ![Home screen design mock](docs/design/home-mock.png)
 
@@ -24,7 +25,8 @@ opens instantly. Five themes, four falling effects, all switchable in-app.
 - **Companion** — Armora (white-haired gothic figure with a katana) or Aetheron (chibi), or
   none. Transparent PNGs in `drawable-nodpi/`.
 - **Drawer** — a full-height liquid-glass sheet that opens all the way to the top, 4–7 column
-  grid, staggered fade-and-rise entrance.
+  grid, staggered fade-and-rise entrance, a glass search field that filters the grid in place,
+  and long-press actions (app info, uninstall).
 - **Liquid glass** — the sheet and the taskbar are [GlassDrawable]s: the blurred wallpaper
   sampled *in place* behind each panel (a `BitmapShader` with a local matrix, so the sheet
   shows the wallpaper that is actually behind it), a dark tint, a specular sheen and a
@@ -46,20 +48,38 @@ than fixed `@color` references, because XML colours cannot change at runtime.
 
 ## Settings
 
-Open the gear in the taskbar. Everything applies the moment you return home:
+Open the gear in the taskbar. Every preference is a row in a grouped, scrolling list —
+section headers, choice chips, switches and action rows — and everything applies the moment
+you return home.
 
-- **Theme** — the five presets above
-- **Background** — painted aurora, or the device's own wallpaper (blurred under the glass)
-- **Apply theme as wallpaper** — renders the current palette and pushes it to the system
-- **UI zoom** — 85% / 90% / 100%, applied by scaling the display density so *every* dp and sp
-  in the app shrinks together
-- **Falling effect** — stars / snow / petals / orbs / none
-- **Density** — low / medium / high particle count
-- **Companion** — Armora / Aetheron / none
-- **Grid columns** — 4 / 5 / 6 / 7
-- **Clock** — 24-hour / 12-hour
-- **Date** — show / hide
-- **Reset to defaults**
+| Section | Rows |
+|---|---|
+| **Appearance** | Theme (5 presets) · Background (painted aurora / system wallpaper) |
+| **Motion** | Falling effect (stars / snow / petals / orbs / none) · Particle density (low / medium / high) |
+| **Home screen** | Companion (Armora / Aetheron / none) · Grid columns (4–7) · UI zoom (85 / 90 / 100 %) · 24-hour clock · Show date |
+| **Advanced** | Apply theme as wallpaper · System theme and VHD images (explainer) · About (version) · Reset to defaults |
+
+Reset asks for confirmation and wipes the whole preference file, so it restores the real
+defaults rather than a hand-maintained second copy of them.
+
+### Design system
+
+The UI is built on two resource files, not ad-hoc numbers:
+
+- `values/dimens.xml` — a spacing scale (`space_xxs` 2 dp … `space_xxl` 28 dp), a type scale
+  (`text_caption` 8 sp … `text_display` 46 sp), plus `row_height` and `icon_action`.
+- `values/styles.xml` — `Text.Wordmark`, `Text.Section`, `Text.RowTitle`, `Text.RowSubtitle`,
+  `Text.Caption`.
+
+Screens are `<include>`-free and hand-composed, but every margin, size and letter-spacing in
+them comes from those scales. Settings itself is data-driven: `SettingsRow` is a sealed class
+(`Header`, `Choice`, `Toggle`, `Action`) and `SettingsAdapter` binds it, so adding a preference
+is one row in `buildRows()` — no new layout, no new click wiring.
+
+![Settings screen design mock](docs/design/settings-mock.png)
+
+*Design mock of the settings list: section rules, choice chips, switches and action rows on
+the live palette.*
 
 ## Why it feels fast
 
@@ -84,16 +104,51 @@ This is the part that matters on an emulator or a cheap device:
 7. **Glass is pre-blurred, not per-frame.** One ~200 KB blurred copy of the wallpaper backs
    both panels; the shader matrix means no per-panel capture or blur.
 
-## System theme and wallpaper
+## System theme, wallpapers and "the VHD files"
 
-A launcher cannot change the system theme: dark mode, accent colour and the status bar live in
-`Settings.Secure` / overlay packages that require **root or ADB** (`WRITE_SECURE_SETTINGS`).
-What it *can* do, and does:
+Two different things are easy to conflate here:
 
-- **Apply theme as wallpaper** — pushes the rendered palette to `WallpaperManager`
-  (`SET_WALLPAPER` is a normal permission, no prompt).
-- **Read the system wallpaper** — the "System" background option paints the real wallpaper,
-  and the glass panels blur it like any other backdrop.
+**What Armora owns.** Everything the launcher draws — wallpaper, glass panels, chips,
+switches, text — is themed at runtime from `ThemePreset.palette()`. Change the theme and those
+colours change immediately, no restart, no resource reload.
+
+**What Android owns.** The *system* theme — dark mode, the accent colour, status bar icons,
+notification shade, Settings app — does not live in any app. It lives in `Settings.Secure` /
+`Settings.Global`, in Resource Overlay (RRO) packages installed on the system partition, and in
+the framework resources compiled into `framework-res.apk`. On an emulator or a device flashed
+from an image, all of that is inside the disk image itself: `system.img`, `product.img`,
+`vendor.img`, the ramdisk, or the emulator's `.img`/VHD container. That is the file set the
+"edit the VHD" idea refers to — and it is genuinely where system theming lives.
+
+A launcher runs as an unprivileged app with no `WRITE_SECURE_SETTINGS` and no write access to
+`/system`, so it **cannot** rewrite those files at runtime. `SettingsActivity` says so plainly
+instead of shipping a switch that does nothing. The real paths are:
+
+1. **ADB (no root)** — night mode and several accent keys are writable:
+   ```bash
+   adb shell settings put secure ui_night_mode 2      # 1 = light, 2 = dark
+   adb shell cmd overlay list                         # list RRO overlays
+   adb shell cmd overlay enable <package>/<overlay>   # flip one on
+   ```
+2. **Root or Shizuku** — with `WRITE_SECURE_SETTINGS` granted, an app can write the same
+   `Settings.Secure` keys itself. It still cannot install a system overlay without a reboot
+   and a system-level install.
+3. **Edit the image (the VHD route)** — mount `system.img` (or the VHD), add or replace an
+   overlay APK under `/system/product/overlay/`, edit the framework colours or the default
+   `themes.xml`, repack the image, then cold-boot. This changes the theme for every app on the
+   device, and it is the only way to change things like the default accent for good.
+   Boot-loop risk is real: keep an untouched copy of the image.
+
+**What the launcher *can* do, and does:**
+
+- **Apply theme as wallpaper** — renders the current palette off-screen with `AuroraView` and
+  pushes it to `WallpaperManager` (`SET_WALLPAPER` is a normal permission, no prompt).
+- **Read the system wallpaper** — the "System" background option paints the real wallpaper
+  (capped at 1080 px wide) and the glass panels blur it like any other backdrop.
+
+If you want the system UI to follow the launcher palette, the honest answer is: set the
+wallpaper from here, then flip dark mode and an accent overlay over ADB as above. Anything
+more needs root or an edited image.
 
 ## Why it's "ultra-lite"
 
@@ -111,14 +166,20 @@ What it *can* do, and does:
   taskbar and the drawer overlay.
 - `AuroraView` / `ParticleView` — the wallpaper and the ambient particles; both plain `View`
   subclasses with no libraries.
-- `AppAdapter` — RecyclerView adapter for the icon grid, staggered entrance animation capped so
-  long lists do not feel slow.
+- `AppAdapter` — RecyclerView adapter for the icon grid: staggered entrance animation capped so
+  long lists do not feel slow, in-place label filtering for the search field, and long-press
+  callbacks.
 - `AppRepository` — PackageManager query, icon decoding and the app-list cache, all on
   `Dispatchers.IO`.
 - `RecentsStore` + `AppLauncher` — the dock shows what you launched last (SharedPreferences,
   newest first), falling back to the first few installed apps on a fresh install.
 - `Prefs` + `ThemePreset.palette()` — every setting and every colour, in one place.
-- `SettingsActivity` — settings built from choice chips styled with the live palette.
+- `SettingsRow` + `SettingsAdapter` — the settings model (sealed: header / choice / toggle /
+  action) and the adapter that renders it with the live palette.
+- `SettingsActivity` — the settings screen: a single list, grouping, chips, switches, an
+  explainer sheet, and confirmation for destructive actions.
+- `values/dimens.xml` + `values/styles.xml` — the spacing and type scales and text styles every
+  screen uses.
 - `GlassDrawable` + `Blur` — the frosted-glass panels and the box blur behind them.
 
 ## Compatibility
@@ -137,7 +198,7 @@ flat vector at `res/mipmap/ic_launcher.xml`.
    ```bash
    adb install -r app-debug.apk
    ```
-3. Pushing a tag (`git tag v2.0 && git push origin v2.0`) additionally publishes a GitHub
+3. Pushing a tag (`git tag v2.2 && git push origin v2.2`) additionally publishes a GitHub
    Release with the APK attached.
 
 The workflow installs JDK 17 and the Android SDK, then runs `./gradlew assembleDebug` with the
@@ -181,10 +242,14 @@ For a signed release build, run `./gradlew assembleRelease` after adding a signi
 - **Dock contents**: `DOCK_SIZE` in `HomeActivity`; the layout is under `@id/dock`.
 - **Branding**: `app_name` / `wordmark` in `res/values/strings.xml`, icon in `mipmap*` and
   `drawable/ic_launcher_foreground.xml`.
+- **Spacing and type**: `values/dimens.xml` — one scale drives every screen.
+- **A new preference**: add a `SettingsRow.Choice`/`Toggle`/`Action` in
+  `SettingsActivity.buildRows()` and handle its key in `onChoice`/`onToggle`/`onAction`.
 
 ## Known limitations
 
 - No home-screen widgets.
-- No icon long-press menu (uninstall / app info) — easy to add via `PopupMenu`.
 - No folders or hand-pinned dock slots: the grid is alphabetical and the dock follows recents.
-- No wallpaper picker — the wallpaper is painted, not read from `WallpaperManager`.
+- System-wide theming (dark mode, accent overlays) needs ADB, root or an edited system image —
+  see the section above. The launcher will not pretend otherwise.
+- Settings are stored per-device in `SharedPreferences`; there is no export/import yet.

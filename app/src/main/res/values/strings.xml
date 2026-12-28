@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Armora</string>
     <string name="wordmark">ARMORA</string>
-    <string name="settings_header">ARMORA · SETTINGS</string>
     <string name="all_apps">ALL APPS</string>
     <string name="drawer_empty">No apps found</string>
     <string name="app_missing">%1$s is no longer installed</string>
@@ -11,28 +10,48 @@
     <string name="done">DONE</string>
 
     <!-- Settings -->
-    <string name="pref_theme">THEME</string>
-    <string name="pref_effect">FALLING EFFECT</string>
-    <string name="pref_density">DENSITY</string>
-    <string name="pref_companion">COMPANION</string>
-    <string name="pref_grid">GRID COLUMNS</string>
-    <string name="pref_clock">CLOCK</string>
-    <string name="pref_date">DATE</string>
     <string name="density_low">Low</string>
     <string name="density_medium">Medium</string>
     <string name="density_high">High</string>
-    <string name="clock_24h">24-hour</string>
-    <string name="clock_12h">12-hour</string>
-    <string name="show">Show</string>
-    <string name="hide">Hide</string>
     <string name="reset_defaults">RESET TO DEFAULTS</string>
-    <string name="pref_scale">UI ZOOM</string>
     <string name="scale_85">85%</string>
     <string name="scale_90">90%</string>
     <string name="scale_100">100%</string>
-    <string name="pref_background">BACKGROUND</string>
-    <string name="action_apply_wallpaper">APPLY THEME AS WALLPAPER</string>
     <string name="wallpaper_applied">Wallpaper applied</string>
     <string name="wallpaper_failed">Could not set the wallpaper</string>
-    <string name="system_note">System dark mode and accent colours need root or ADB — a launcher cannot change them. The wallpaper can be set from here.</string>
+
+    <!-- Settings screen (v2.2) -->
+    <string name="back">Back</string>
+    <string name="section_appearance">APPEARANCE</string>
+    <string name="section_motion">MOTION</string>
+    <string name="section_home">HOME SCREEN</string>
+    <string name="section_advanced">ADVANCED</string>
+    <string name="title_theme">Theme</string>
+    <string name="title_background">Background</string>
+    <string name="title_effect">Falling effect</string>
+    <string name="title_density">Particle density</string>
+    <string name="title_companion">Companion</string>
+    <string name="title_columns">Grid columns</string>
+    <string name="title_zoom">UI zoom</string>
+    <string name="title_clock24">24-hour clock</string>
+    <string name="subtitle_clock24">Show 13:00 instead of 1:00 PM</string>
+    <string name="title_show_date">Show date</string>
+    <string name="subtitle_show_date">Weekday and date under the clock</string>
+    <string name="title_wallpaper">Apply theme as wallpaper</string>
+    <string name="subtitle_wallpaper">Push the current palette to the system wallpaper</string>
+    <string name="title_system_theme">System theme and VHD images</string>
+    <string name="subtitle_system_theme">What a launcher can and cannot change</string>
+    <string name="title_about">Armora Launcher</string>
+    <string name="subtitle_about">Version %1$s · com.armora.launcher</string>
+    <string name="title_reset">Reset to defaults</string>
+    <string name="subtitle_reset">Restore every setting to its default value</string>
+    <string name="reset_done">Settings restored</string>
+    <string name="reset_confirm">Restore every setting to its default value?</string>
+    <string name="hint_search">Search apps</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="no_results">No matching apps</string>
+    <string name="cancel">Cancel</string>
+    <string name="action_failed">Could not open that screen</string>
+    <string name="system_theme_body">Armora themes everything it draws. The Android system theme lives outside the app: in the system partition images (system.img, product.img, the ramdisk, or the emulator VHD).\n\nADB: adb shell settings put secure ui_night_mode 2 for dark mode, and cmd overlay for accent overlays.\n\nRoot or Shizuku: WRITE_SECURE_SETTINGS lets an app write Settings.Secure, enough for night mode keys but not a full overlay swap.\n\nImage editing: mount the system image or VHD, add or replace an RRO overlay APK under /system/product/overlay, repack and boot the device.\n\nA launcher runs as an unprivileged app, so it cannot rewrite those images. Armora will not fake a system-wide switch.</string>
 </resources>

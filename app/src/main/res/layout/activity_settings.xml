@@ -2,7 +2,6 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/void_black"
     android:orientation="vertical">
 
     <LinearLayout
@@ -10,53 +9,45 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="20dp"
-        android:paddingTop="22dp"
-        android:paddingRight="20dp"
-        android:paddingBottom="10dp">
+        android:paddingLeft="@dimen/space_s"
+        android:paddingTop="@dimen/space_m"
+        android:paddingRight="@dimen/space_l"
+        android:paddingBottom="@dimen/space_m">
+
+        <ImageView
+            android:id="@+id/backButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/back"
+            android:focusable="true"
+            android:padding="10dp"
+            android:src="@drawable/ic_arrow_back" />
 
         <TextView
             android:id="@+id/settingsTitle"
+            style="@style/Text.Wordmark"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_xs"
             android:layout_weight="1"
-            android:letterSpacing="0.36"
-            android:text="@string/wordmark"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/settingsDone"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:letterSpacing="0.22"
-            android:paddingLeft="10dp"
-            android:paddingTop="6dp"
-            android:paddingRight="10dp"
-            android:paddingBottom="6dp"
-            android:text="@string/done"
-            android:textColor="@color/text_primary"
-            android:textSize="10sp" />
+            android:text="@string/wordmark" />
     </LinearLayout>
 
-    <ScrollView
+    <View
+        android:id="@+id/headerRule"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/hairline" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/settingsList"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:paddingLeft="20dp"
-        android:paddingRight="20dp"
-        android:paddingBottom="28dp">
-
-        <LinearLayout
-            android:id="@+id/settingsContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-    </ScrollView>
+        android:paddingBottom="@dimen/space_xxl"
+        android:scrollbars="none" />
 
 </LinearLayout>

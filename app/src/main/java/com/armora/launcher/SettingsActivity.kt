@@ -2,31 +2,39 @@ package com.armora.launcher
 
 import android.app.WallpaperManager
 import android.content.Context
-import android.graphics.drawable.GradientDrawable
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.view.Gravity
+import android.provider.Settings
 import android.view.View
-import android.view.ViewGroup
-import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
+import kotlin.math.abs
 
 /**
- * Settings, built from three primitives: a section label, a row of choice chips, and
- * an action row. Everything is generated in code so the chips can be styled with the
- * live [Palette] instead of a static drawable.
+ * The launcher's own settings screen.
+ *
+ * Layout is a [RecyclerView] of [SettingsRow]s — section headers, choice chip groups,
+ * switches and action rows — so every preference is a data row rather than a hand
+ * placed view. All spacing and type come from `dimens.xml`, all colours from the live
+ * [Palette], so a theme or zoom change is one `recreate()`.
  */
 class SettingsActivity : AppCompatActivity() {
 
-    private lateinit var container: LinearLayout
     private var palette: Palette = ThemePreset.ARMORA.palette()
-    private var appliedScale = 1f
+    private lateinit var adapter: SettingsAdapter
+
+    /** Zoom stops offered in the UI; index order must match the label list below. */
+    private val scales = listOf(0.85f, 0.90f, 1.00f)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(Prefs.wrap(newBase))
@@ -34,149 +42,202 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_settings)
-
-        appliedScale = Prefs.uiScale(this)
         palette = Prefs.theme(this).palette()
-        container = findViewById(R.id.settingsContainer)
+        setContentView(R.layout.activity_settings)
+        paintChrome()
 
-        findViewById<TextView>(R.id.settingsTitle).apply {
-            setTextColor(palette.accent)
-            text = getString(R.string.settings_header)
-        }
-        findViewById<TextView>(R.id.settingsDone).apply {
-            setTextColor(palette.accent)
-            setOnClickListener { finish() }
-        }
+        adapter = SettingsAdapter(
+            palette = palette,
+            density = resources.displayMetrics.density,
+            rows = buildRows().toMutableList(),
+            onChoice = { row, index -> onChoice(row, index) },
+            onToggle = { row, checked -> onToggle(row, checked) },
+            onAction = { row -> onAction(row) }
+        )
 
-        buildRows()
+        findViewById<RecyclerView>(R.id.settingsList).apply {
+            layoutManager = LinearLayoutManager(this@SettingsActivity)
+            itemAnimator = null
+            setHasFixedSize(false)
+            adapter = this@SettingsActivity.adapter
+        }
     }
 
-    private fun buildRows() {
-        container.removeAllViews()
+    // ---------------------------------------------------------------- chrome
 
-        // ---- theme
-        section(getString(R.string.pref_theme))
-        choice(
+    private fun paintChrome() {
+        window.statusBarColor = palette.backgroundBottom
+        window.navigationBarColor = palette.backgroundBottom
+        window.decorView.setBackgroundColor(palette.backgroundBottom)
+
+        findViewById<ImageView>(R.id.backButton).apply {
+            colorFilter = android.graphics.PorterDuffColorFilter(
+                palette.accent,
+                android.graphics.PorterDuff.Mode.SRC_IN
+            )
+            setOnClickListener { finish() }
+        }
+        findViewById<TextView>(R.id.settingsTitle).setTextColor(palette.accent)
+        findViewById<View>(R.id.headerRule).setBackgroundColor(palette.hairline)
+    }
+
+    // ------------------------------------------------------------------ rows
+
+    private fun buildRows(): List<SettingsRow> {
+        val rows = ArrayList<SettingsRow>(24)
+
+        rows += SettingsRow.Header(getString(R.string.section_appearance))
+        rows += SettingsRow.Choice(
+            key = KEY_THEME,
+            title = getString(R.string.title_theme),
             options = ThemePreset.values().map { it.label },
-            selected = Prefs.theme(this).ordinal,
-            onSelect = { index ->
-                Prefs.setTheme(this, ThemePreset.values()[index])
-                palette = Prefs.theme(this).palette()
-                findViewById<TextView>(R.id.settingsTitle).setTextColor(palette.accent)
-                findViewById<TextView>(R.id.settingsDone).setTextColor(palette.accent)
-                buildRows()
-            }
+            selected = Prefs.theme(this).ordinal
         )
-
-        // ---- background source
-        section(getString(R.string.pref_background))
-        choice(
+        rows += SettingsRow.Choice(
+            key = KEY_BACKGROUND,
+            title = getString(R.string.title_background),
             options = BackgroundSource.values().map { it.label },
-            selected = Prefs.background(this).ordinal,
-            onSelect = { index ->
-                Prefs.setBackground(this, BackgroundSource.values()[index])
-                buildRows()
-            }
+            selected = Prefs.background(this).ordinal
         )
 
-        action(getString(R.string.action_apply_wallpaper)) { applyThemeAsWallpaper() }
-
-        // ---- falling effect
-        section(getString(R.string.pref_effect))
-        choice(
+        rows += SettingsRow.Header(getString(R.string.section_motion))
+        rows += SettingsRow.Choice(
+            key = KEY_EFFECT,
+            title = getString(R.string.title_effect),
             options = EffectKind.values().map { it.label },
-            selected = Prefs.effect(this).ordinal,
-            onSelect = { index ->
-                Prefs.setEffect(this, EffectKind.values()[index])
-                buildRows()
-            }
+            selected = Prefs.effect(this).ordinal
         )
-
-        section(getString(R.string.pref_density))
-        choice(
+        rows += SettingsRow.Choice(
+            key = KEY_DENSITY,
+            title = getString(R.string.title_density),
             options = listOf(
                 getString(R.string.density_low),
                 getString(R.string.density_medium),
                 getString(R.string.density_high)
             ),
-            selected = Prefs.density(this),
-            onSelect = { index ->
-                Prefs.setDensity(this, index)
-                buildRows()
-            }
+            selected = Prefs.density(this)
         )
 
-        // ---- companion
-        section(getString(R.string.pref_companion))
-        choice(
+        rows += SettingsRow.Header(getString(R.string.section_home))
+        rows += SettingsRow.Choice(
+            key = KEY_COMPANION,
+            title = getString(R.string.title_companion),
             options = Mascot.values().map { it.label },
-            selected = Prefs.companion(this).ordinal,
-            onSelect = { index ->
-                Prefs.setCompanion(this, Mascot.values()[index])
-                buildRows()
-            }
+            selected = Prefs.companion(this).ordinal
         )
-
-        // ---- grid
-        section(getString(R.string.pref_grid))
-        val columns = listOf("4", "5", "6", "7")
-        choice(
-            options = columns,
-            selected = (Prefs.columns(this) - 4).coerceIn(0, columns.size - 1),
-            onSelect = { index ->
-                Prefs.setColumns(this, index + 4)
-                buildRows()
-            }
+        rows += SettingsRow.Choice(
+            key = KEY_COLUMNS,
+            title = getString(R.string.title_columns),
+            options = listOf("4", "5", "6", "7"),
+            selected = (Prefs.columns(this) - 4).coerceIn(0, 3)
         )
-
-        // ---- zoom
-        section(getString(R.string.pref_scale))
-        val scales = listOf(0.85f, 0.9f, 1.0f)
-        val selectedScale = scales.indexOfFirst { kotlin.math.abs(it - Prefs.uiScale(this)) < 0.01f }
-        choice(
+        rows += SettingsRow.Choice(
+            key = KEY_ZOOM,
+            title = getString(R.string.title_zoom),
             options = listOf(
                 getString(R.string.scale_85),
                 getString(R.string.scale_90),
                 getString(R.string.scale_100)
             ),
-            selected = if (selectedScale >= 0) selectedScale else 1,
-            onSelect = { index ->
-                Prefs.setUiScale(this, scales[index])
-                // Density is baked into the context, so the screen must be rebuilt.
+            selected = scales.indexOfFirst { abs(it - Prefs.uiScale(this)) < 0.01f }
+                .let { if (it >= 0) it else 1 }
+        )
+        rows += SettingsRow.Toggle(
+            key = KEY_CLOCK,
+            title = getString(R.string.title_clock24),
+            subtitle = getString(R.string.subtitle_clock24),
+            checked = Prefs.clock24h(this)
+        )
+        rows += SettingsRow.Toggle(
+            key = KEY_DATE,
+            title = getString(R.string.title_show_date),
+            subtitle = getString(R.string.subtitle_show_date),
+            checked = Prefs.showDate(this)
+        )
+
+        rows += SettingsRow.Header(getString(R.string.section_advanced))
+        rows += SettingsRow.Action(
+            key = KEY_WALLPAPER,
+            title = getString(R.string.title_wallpaper),
+            subtitle = getString(R.string.subtitle_wallpaper)
+        )
+        rows += SettingsRow.Action(
+            key = KEY_SYSTEM,
+            title = getString(R.string.title_system_theme),
+            subtitle = getString(R.string.subtitle_system_theme)
+        )
+        rows += SettingsRow.Action(
+            key = KEY_ABOUT,
+            title = getString(R.string.title_about),
+            subtitle = getString(R.string.subtitle_about, versionName())
+        )
+        rows += SettingsRow.Action(
+            key = KEY_RESET,
+            title = getString(R.string.title_reset),
+            subtitle = getString(R.string.subtitle_reset)
+        )
+        return rows
+    }
+
+    private fun refresh() {
+        adapter.submit(buildRows())
+    }
+
+    // ------------------------------------------------------------- reactions
+
+    private fun onChoice(row: SettingsRow.Choice, index: Int) {
+        when (row.key) {
+            KEY_THEME -> {
+                Prefs.setTheme(this, ThemePreset.values()[index])
+                // Palette is baked into the adapter and the window chrome.
                 recreate()
             }
-        )
-
-        // ---- clock
-        section(getString(R.string.pref_clock))
-        choice(
-            options = listOf(getString(R.string.clock_24h), getString(R.string.clock_12h)),
-            selected = if (Prefs.clock24h(this)) 0 else 1,
-            onSelect = { index ->
-                Prefs.setClock24h(this, index == 0)
-                buildRows()
+            KEY_BACKGROUND -> {
+                Prefs.setBackground(this, BackgroundSource.values()[index])
+                refresh()
             }
-        )
-
-        section(getString(R.string.pref_date))
-        choice(
-            options = listOf(getString(R.string.show), getString(R.string.hide)),
-            selected = if (Prefs.showDate(this)) 0 else 1,
-            onSelect = { index ->
-                Prefs.setShowDate(this, index == 0)
-                buildRows()
+            KEY_EFFECT -> {
+                Prefs.setEffect(this, EffectKind.values()[index])
+                refresh()
             }
-        )
-
-        // ---- reset + note
-        section("")
-        action(getString(R.string.reset_defaults)) {
-            Prefs.reset(this@SettingsActivity)
-            recreate()
+            KEY_DENSITY -> {
+                Prefs.setDensity(this, index)
+                refresh()
+            }
+            KEY_COMPANION -> {
+                Prefs.setCompanion(this, Mascot.values()[index])
+                refresh()
+            }
+            KEY_COLUMNS -> {
+                Prefs.setColumns(this, index + 4)
+                refresh()
+            }
+            KEY_ZOOM -> {
+                Prefs.setUiScale(this, scales[index])
+                // Density is baked into the activity context.
+                recreate()
+            }
         }
-        note(getString(R.string.system_note))
     }
+
+    private fun onToggle(row: SettingsRow.Toggle, checked: Boolean) {
+        when (row.key) {
+            KEY_CLOCK -> Prefs.setClock24h(this, checked)
+            KEY_DATE -> Prefs.setShowDate(this, checked)
+        }
+        refresh()
+    }
+
+    private fun onAction(row: SettingsRow.Action) {
+        when (row.key) {
+            KEY_WALLPAPER -> applyThemeAsWallpaper()
+            KEY_SYSTEM -> showSystemThemeInfo()
+            KEY_ABOUT -> openAppInfo()
+            KEY_RESET -> confirmReset()
+        }
+    }
+
+    // --------------------------------------------------------------- actions
 
     /**
      * Renders the current palette off-screen with the same [AuroraView] that paints
@@ -188,7 +249,7 @@ class SettingsActivity : AppCompatActivity() {
         val height = metrics.heightPixels.coerceAtLeast(1)
 
         val renderer = AuroraView(this)
-        renderer.setPalette(Prefs.theme(this).palette())
+        renderer.setPalette(palette)
         renderer.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
@@ -218,94 +279,62 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun section(title: String) {
-        val label = TextView(this).apply {
-            text = title
-            textSize = 9f
-            letterSpacing = 0.3f
-            setTextColor(palette.accentSoft)
-            setPadding(0, dp(20f), 0, dp(8f))
-        }
-        container.addView(label)
+    /**
+     * Plain, honest explanation of the system-theme boundary: what needs ADB, root or
+     * an edited system image, and why the launcher cannot do it alone.
+     */
+    private fun showSystemThemeInfo() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.title_system_theme)
+            .setMessage(R.string.system_theme_body)
+            .setPositiveButton(R.string.done, null)
+            .show()
     }
 
-    private fun choice(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+    private fun openAppInfo() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        )
+        try {
+            startActivity(intent)
+        } catch (t: Throwable) {
+            Toast.makeText(this, R.string.app_info, Toast.LENGTH_SHORT).show()
         }
+    }
 
-        options.forEachIndexed { index, label ->
-            val chip = TextView(this).apply {
-                text = label
-                textSize = 9.5f
-                gravity = Gravity.CENTER
-                isClickable = true
-                isFocusable = true
-                setPadding(dp(4f), dp(9f), dp(4f), dp(9f))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    .apply { marginEnd = dp(5f) }
-                setOnClickListener { onSelect(index) }
+    private fun confirmReset() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.title_reset)
+            .setMessage(R.string.reset_confirm)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.reset_defaults) { _, _ ->
+                Prefs.reset(this)
+                Toast.makeText(this, R.string.reset_done, Toast.LENGTH_SHORT).show()
+                recreate()
             }
-            styleChip(chip, index == selected)
-            row.addView(chip)
-        }
-
-        container.addView(row)
+            .show()
     }
 
-    private fun action(label: String, onClick: () -> Unit) {
-        val button = TextView(this).apply {
-            text = label
-            textSize = 9.5f
-            letterSpacing = 0.18f
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            setPadding(dp(6f), dp(12f), dp(6f), dp(12f))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8f) }
-            background = GradientDrawable().apply {
-                cornerRadius = dp(9f).toFloat()
-                setColor(0x00000000)
-                setStroke(dp(1f), palette.hairline)
-            }
-            setTextColor(palette.accent)
-            setOnClickListener { onClick() }
-        }
-        container.addView(button)
+    private fun versionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (t: Throwable) {
+        ""
     }
 
-    private fun note(text: String) {
-        val label = TextView(this).apply {
-            this.text = text
-            textSize = 8.5f
-            setTextColor(palette.accentSoft)
-            alpha = 0.75f
-            setPadding(0, dp(16f), 0, dp(8f))
-        }
-        container.addView(label)
+    private companion object {
+        const val KEY_THEME = "theme"
+        const val KEY_BACKGROUND = "background"
+        const val KEY_EFFECT = "effect"
+        const val KEY_DENSITY = "density"
+        const val KEY_COMPANION = "companion"
+        const val KEY_COLUMNS = "columns"
+        const val KEY_ZOOM = "zoom"
+        const val KEY_CLOCK = "clock"
+        const val KEY_DATE = "date"
+        const val KEY_WALLPAPER = "wallpaper"
+        const val KEY_SYSTEM = "system"
+        const val KEY_ABOUT = "about"
+        const val KEY_RESET = "reset"
     }
-
-    private fun styleChip(chip: TextView, selected: Boolean) {
-        chip.background = GradientDrawable().apply {
-            cornerRadius = dp(9f).toFloat()
-            if (selected) {
-                setColor(palette.accent)
-                setStroke(dp(1f), palette.accent)
-            } else {
-                setColor(0x00000000)
-                setStroke(dp(1f), palette.hairline)
-            }
-        }
-        chip.setTextColor(if (selected) palette.backgroundBottom else palette.accentSoft)
-    }
-
-    private fun dp(value: Float): Int =
-        (value * resources.displayMetrics.density).roundToInt()
 }
