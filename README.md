@@ -17,6 +17,22 @@ An ultra-lightweight Android home screen launcher with a swipe-up, animated app 
 ## Compatibility
 `minSdk` is **24** (Android 7.0 Nougat) — the app now installs and runs on 7.0/7.1 devices, not just 26+. The adaptive launcher icon (`mipmap-anydpi-v26/ic_launcher.xml`) only applies on API 26+; devices below that fall back to the flat vector icon at `res/mipmap/ic_launcher.xml` automatically (no code changes needed elsewhere — nothing else in the source used an API 26+ call).
 
+## Build the APK on GitHub (no local toolchain needed)
+`.github/workflows/build.yml` builds a debug APK on every push, on pull requests, and on demand:
+
+1. Open the **Actions** tab → **Build APK** → **Run workflow** (or just push a commit).
+2. When the run turns green, open it and download the **`LiteLauncher-debug-apk`** artifact —
+   that zip contains `app-debug.apk`, ready to sideload:
+   ```bash
+   adb install -r app-debug.apk
+   ```
+3. Pushing a tag (`git tag v1.0 && git push origin v1.0`) additionally publishes a GitHub
+   Release with the APK attached, so it can be installed straight from the release page.
+
+The workflow installs JDK 17, the Android SDK (platform 34 + build-tools 34.0.0) and Gradle 8.7,
+then runs `./gradlew assembleDebug` using the committed wrapper (falling back to the system
+Gradle if the wrapper jar is ever unusable). It prints the APK's size and SHA-256 in the log.
+
 ## Building from the command line (no Android Studio required)
 This project already ships a Gradle wrapper (`gradlew` / `gradlew.bat` / `gradle/wrapper/`), so you only need a JDK and the Android SDK command-line tools — not the Android Studio IDE.
 

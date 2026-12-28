@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Fallback icon for API 21-25, where adaptive icons (mipmap-anydpi-v26) are not
+    supported. Flat vector: dark rounded field, purple arrow.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FF12101C"
+        android:pathData="M0,0 h108 v108 h-108 z" />
+
+    <path
+        android:fillColor="#FF7C5CFF"
+        android:pathData="M54,26 L76,54 L63,54 L63,82 L45,82 L45,54 L32,54 Z" />
+
+    <path
+        android:fillColor="#FFB39DFF"
+        android:pathData="M36,89 h36 v5 h-36 z" />
+</vector>

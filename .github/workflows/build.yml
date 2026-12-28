@@ -1,0 +1,87 @@
+name: Build APK
+
+# Runs on every push (including feature/arena branches), on PRs, on version tags,
+# and on demand from the Actions tab.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# Needed to attach the APK to a GitHub Release when a v* tag is pushed.
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Assemble debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      # Provides a system `gradle` as a fallback in case the committed wrapper
+      # jar is ever unusable, and gives us dependency/build caching either way.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Assemble debug APK
+        run: |
+          chmod +x gradlew
+          if ./gradlew --version > /dev/null 2>&1; then
+            echo "Building with the project's Gradle wrapper"
+            ./gradlew --no-daemon --stacktrace assembleDebug
+          else
+            echo "::warning::Gradle wrapper unusable in this environment - falling back to system Gradle"
+            gradle --no-daemon --stacktrace assembleDebug
+          fi
+
+      - name: Report APK details
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          echo "APK: $APK"
+          ls -lh "$APK"
+          echo "sha256: $(sha256sum "$APK" | cut -d' ' -f1)"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiteLauncher-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach APK to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" app/build/outputs/apk/debug/*.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" app/build/outputs/apk/debug/*.apk \
+              --title "$GITHUB_REF_NAME" --generate-notes
+          fi
