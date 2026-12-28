@@ -3,6 +3,7 @@ name: Image tool
 on:
   push:
     branches: ['**']
+    tags: ['**']
     paths:
       - 'tools/imagetool/**'
       - '.github/workflows/imagetool.yml'
@@ -103,10 +104,15 @@ jobs:
           path: tools/imagetool/dist/ArmoraImageTool.exe
           if-no-files-found: error
           retention-days: 90
-      - name: Attach to release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish a release with the executable (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if (-not (gh release view "$env:GITHUB_REF_NAME" 2>$null)) {
+            gh release create "$env:GITHUB_REF_NAME" `
+              --title "Armora Image Tool $env:GITHUB_REF_NAME" `
+              --notes "Native Windows build of the Armora Image Tool (PySide6). Shows up as ArmoraImageTool.exe below - no Python needed. Windows may warn about an unknown publisher because the exe is not code-signed."
+          }
           gh release upload "$env:GITHUB_REF_NAME" tools/imagetool/dist/ArmoraImageTool.exe --clobber
