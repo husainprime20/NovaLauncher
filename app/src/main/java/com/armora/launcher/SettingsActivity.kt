@@ -156,6 +156,12 @@ class SettingsActivity : AppCompatActivity() {
                 .let { if (it >= 0) it else 1 }
         )
         rows += SettingsRow.Choice(
+            key = KEY_SORT,
+            title = getString(R.string.title_sort),
+            options = AppSort.values().map { it.label },
+            selected = Prefs.sort(this).ordinal
+        )
+        rows += SettingsRow.Choice(
             key = KEY_CLOCK_STYLE,
             title = getString(R.string.title_clock_face),
             options = ClockStyle.values().map { it.label },
@@ -184,6 +190,16 @@ class SettingsActivity : AppCompatActivity() {
             key = KEY_SYSTEM,
             title = getString(R.string.title_system_theme),
             subtitle = getString(R.string.subtitle_system_theme)
+        )
+        val hiddenCount = HiddenApps.count(this)
+        rows += SettingsRow.Action(
+            key = KEY_HIDDEN,
+            title = getString(R.string.title_hidden_apps),
+            subtitle = if (hiddenCount == 0) {
+                getString(R.string.subtitle_hidden_none)
+            } else {
+                getString(R.string.subtitle_hidden_apps, hiddenCount)
+            }
         )
         rows += SettingsRow.Action(
             key = KEY_ABOUT,
@@ -231,6 +247,10 @@ class SettingsActivity : AppCompatActivity() {
                 Prefs.setClockStyle(this, ClockStyle.values()[index])
                 refresh()
             }
+            KEY_SORT -> {
+                Prefs.setSort(this, AppSort.values()[index])
+                refresh()
+            }
             KEY_COMPANION -> {
                 Prefs.setCompanion(this, Mascot.values()[index])
                 refresh()
@@ -265,6 +285,7 @@ class SettingsActivity : AppCompatActivity() {
         when (row.key) {
             KEY_WALLPAPER -> applyThemeAsWallpaper()
             KEY_SYSTEM -> showSystemThemeInfo()
+            KEY_HIDDEN -> showHiddenApps()
             KEY_ABOUT -> openAppInfo()
             KEY_RESET -> confirmReset()
         }
@@ -324,6 +345,43 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Lists hidden apps; tapping one puts it back in the drawer. */
+    private fun showHiddenApps() {
+        val keys = HiddenApps.keys(this)
+        if (keys.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.hidden_sheet_title)
+                .setMessage(R.string.hidden_sheet_empty)
+                .setPositiveButton(R.string.done, null)
+                .show()
+            return
+        }
+
+        lifecycleScope.launch {
+            val apps = AppRepository.resolveApps(this@SettingsActivity, keys.toList(), keys.size)
+            if (isFinishing || isDestroyed) return@launch
+
+            if (apps.isEmpty()) {
+                // Nothing installable left: clean the stale keys out.
+                for (key in keys) HiddenApps.unhide(this@SettingsActivity, key)
+                refresh()
+                return@launch
+            }
+
+            AlertDialog.Builder(this@SettingsActivity)
+                .setTitle(R.string.hidden_sheet_title)
+                .setItems(apps.map { it.label }.toTypedArray()) { _, which ->
+                    HiddenApps.unhide(this@SettingsActivity, apps[which].key)
+                    Toast.makeText(this@SettingsActivity, R.string.unhidden_done, Toast.LENGTH_SHORT)
+                        .show()
+                    refresh()
+                    if (HiddenApps.count(this@SettingsActivity) > 0) showHiddenApps()
+                }
+                .setNegativeButton(R.string.done, null)
+                .show()
+        }
+    }
+
     private fun openAppInfo() {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -366,6 +424,8 @@ class SettingsActivity : AppCompatActivity() {
         const val KEY_INTENSITY = "intensity"
         const val KEY_GRADIENTS = "gradients"
         const val KEY_CLOCK_STYLE = "clock_style"
+        const val KEY_SORT = "sort"
+        const val KEY_HIDDEN = "hidden"
         const val KEY_CLOCK = "clock"
         const val KEY_DATE = "date"
         const val KEY_WALLPAPER = "wallpaper"

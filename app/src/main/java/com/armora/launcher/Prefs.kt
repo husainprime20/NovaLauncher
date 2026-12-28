@@ -27,6 +27,12 @@ enum class BackgroundSource(val label: String) {
     SYSTEM("System")
 }
 
+/** Drawer ordering. */
+enum class AppSort(val label: String) {
+    NAME("Name"),
+    USAGE("Most used")
+}
+
 /** Which clock the home screen shows. */
 enum class ClockStyle(val label: String) {
     BOTH("Both"),
@@ -195,6 +201,8 @@ object Prefs {
     private const val KEY_CLOCK_STYLE = "clock_style"
     private const val KEY_GRADIENTS = "gradients"
     private const val KEY_INTENSITY = "intensity"
+    private const val KEY_SORT = "app_sort"
+    private const val KEY_HINT_SEEN = "hint_seen"
 
     const val DENSITY_LOW = 0
     const val DENSITY_MEDIUM = 1
@@ -277,6 +285,19 @@ object Prefs {
 
     fun setIntensity(context: Context, value: ColorIntensity) =
         write(context, KEY_INTENSITY, value.name)
+
+    fun sort(context: Context): AppSort =
+        readEnum(context, KEY_SORT, AppSort.NAME)
+
+    fun setSort(context: Context, value: AppSort) =
+        write(context, KEY_SORT, value.name)
+
+    /** False until the drawer hint has been shown once and dismissed by use. */
+    fun hintSeen(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HINT_SEEN, false)
+
+    fun setHintSeen(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean(KEY_HINT_SEEN, value).apply()
 
     fun background(context: Context): BackgroundSource =
         readEnum(context, KEY_BACKGROUND, BackgroundSource.AURORA)

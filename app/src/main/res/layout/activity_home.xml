@@ -16,76 +16,6 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Wordmark, flanked by fading hairlines. -->
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="38dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <View
-            android:layout_width="20dp"
-            android:layout_height="1dp"
-            android:background="@drawable/divider_fade" />
-
-        <com.armora.launcher.GradientText
-            android:id="@+id/wordmark"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="9dp"
-            android:layout_marginRight="9dp"
-            android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.40"
-            android:text="@string/wordmark"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <View
-            android:layout_width="20dp"
-            android:layout_height="1dp"
-            android:background="@drawable/divider_fade"
-            android:rotation="180" />
-    </LinearLayout>
-
-    <!-- Analog rosette, then the gradient digital time and the date. -->
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="96dp"
-        android:gravity="center_horizontal"
-        android:orientation="vertical">
-
-        <com.armora.launcher.AnalogClockView
-            android:id="@+id/analogClock"
-            android:layout_width="164dp"
-            android:layout_height="164dp" />
-
-        <com.armora.launcher.GradientText
-            android:id="@+id/clockText"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:fontFamily="sans-serif-thin"
-            android:includeFontPadding="false"
-            android:letterSpacing="-0.03"
-            android:textColor="@color/text_primary"
-            android:textSize="@dimen/text_display" />
-
-        <com.armora.launcher.GradientText
-            android:id="@+id/dateText"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:letterSpacing="0.22"
-            android:textAllCaps="true"
-            android:textColor="@color/text_dim"
-            android:textSize="@dimen/text_caption" />
-    </LinearLayout>
-
     <!-- Companion character, above the taskbar. -->
     <ImageView
         android:id="@+id/companion"
@@ -93,71 +23,153 @@
         android:layout_height="164dp"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="2dp"
-        android:layout_marginBottom="84dp"
+        android:layout_marginBottom="88dp"
         android:contentDescription="@null"
         android:scaleType="fitCenter" />
 
-    <!-- Floating taskbar: recents, a divider, the drawer key and settings. -->
+    <!--
+        One column: wordmark at the top, the clock centred in whatever space is left,
+        the dock at the bottom. Weights rather than fixed offsets, so the digital time
+        can never slide underneath the dock on a short or wide screen.
+    -->
     <LinearLayout
-        android:id="@+id/dock"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="20dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingLeft="6dp"
-        android:paddingTop="6dp"
-        android:paddingRight="6dp"
-        android:paddingBottom="6dp">
+        android:id="@+id/homeColumn"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingTop="26dp">
 
+        <!-- Wordmark, flanked by fading hairlines. -->
         <LinearLayout
-            android:id="@+id/dockApps"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
             android:gravity="center_vertical"
-            android:orientation="horizontal" />
+            android:orientation="horizontal">
 
-        <View
-            android:id="@+id/dockDivider"
-            android:layout_width="1dp"
-            android:layout_height="22dp"
-            android:layout_marginLeft="7dp"
-            android:layout_marginRight="7dp" />
+            <View
+                android:layout_width="20dp"
+                android:layout_height="1dp"
+                android:background="@drawable/divider_fade" />
 
-        <FrameLayout
-            android:id="@+id/dockGrid"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:background="@drawable/bg_dock_slot"
-            android:clickable="true"
-            android:focusable="true">
+            <com.armora.launcher.GradientText
+                android:id="@+id/wordmark"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="9dp"
+                android:layout_marginRight="9dp"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.40"
+                android:text="@string/wordmark"
+                android:textColor="@color/text_primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
-            <ImageView
-                android:id="@+id/dockGridIcon"
-                android:layout_width="17dp"
-                android:layout_height="17dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/open_app_drawer"
-                android:src="@drawable/ic_grid" />
-        </FrameLayout>
+            <View
+                android:layout_width="20dp"
+                android:layout_height="1dp"
+                android:background="@drawable/divider_fade"
+                android:rotation="180" />
+        </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/dockSettings"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:background="@drawable/bg_dock_slot"
-            android:clickable="true"
-            android:focusable="true">
+        <!-- Analog rosette, then the gradient digital time and the date. -->
+        <LinearLayout
+            android:id="@+id/clockStack"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
 
-            <ImageView
-                android:id="@+id/dockSettingsIcon"
-                android:layout_width="17dp"
-                android:layout_height="17dp"
-                android:layout_gravity="center"
-                android:contentDescription="@string/open_settings"
-                android:src="@drawable/ic_tune" />
-        </FrameLayout>
+            <com.armora.launcher.AnalogClockView
+                android:id="@+id/analogClock"
+                android:layout_width="164dp"
+                android:layout_height="164dp" />
+
+            <com.armora.launcher.GradientText
+                android:id="@+id/clockText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:fontFamily="sans-serif-thin"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.03"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/text_display" />
+
+            <com.armora.launcher.GradientText
+                android:id="@+id/dateText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:letterSpacing="0.22"
+                android:textAllCaps="true"
+                android:textColor="@color/text_dim"
+                android:textSize="@dimen/text_caption" />
+        </LinearLayout>
+
+        <!-- Floating taskbar: recents, a divider, the drawer key and settings. -->
+        <LinearLayout
+            android:id="@+id/dock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="20dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="6dp"
+            android:paddingTop="6dp"
+            android:paddingRight="6dp"
+            android:paddingBottom="6dp">
+
+            <LinearLayout
+                android:id="@+id/dockApps"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+
+            <View
+                android:id="@+id/dockDivider"
+                android:layout_width="1dp"
+                android:layout_height="22dp"
+                android:layout_marginLeft="7dp"
+                android:layout_marginRight="7dp" />
+
+            <FrameLayout
+                android:id="@+id/dockGrid"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_dock_slot"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/dockGridIcon"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/open_app_drawer"
+                    android:src="@drawable/ic_grid" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/dockSettings"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_dock_slot"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/dockSettingsIcon"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/open_settings"
+                    android:src="@drawable/ic_tune" />
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <!-- Drawer overlay: lives in this window, so opening costs no activity launch.
@@ -176,21 +188,29 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingTop="10dp"
+        android:paddingTop="8dp"
         android:paddingBottom="12dp"
         android:visibility="invisible">
 
-        <View
-            android:id="@+id/sheetHandle"
-            android:layout_width="32dp"
-            android:layout_height="4dp"
-            android:layout_gravity="center_horizontal" />
+        <!-- Grabber: tap it, or drag anywhere in the drawer, to close. -->
+        <FrameLayout
+            android:id="@+id/sheetHandleTouch"
+            android:layout_width="match_parent"
+            android:layout_height="26dp"
+            android:background="@android:color/transparent">
+
+            <View
+                android:id="@+id/sheetHandle"
+                android:layout_width="36dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center" />
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginLeft="20dp"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="4dp"
             android:layout_marginRight="20dp"
             android:layout_marginBottom="6dp"
             android:gravity="center_vertical"
@@ -263,6 +283,18 @@
                 android:textColorHint="@color/text_dim"
                 android:textSize="@dimen/text_body" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/drawerHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="22dp"
+            android:layout_marginTop="2dp"
+            android:layout_marginRight="22dp"
+            android:letterSpacing="0.04"
+            android:text="@string/drawer_hint"
+            android:textColor="@color/text_dim"
+            android:textSize="8.5sp" />
 
         <FrameLayout
             android:layout_width="match_parent"

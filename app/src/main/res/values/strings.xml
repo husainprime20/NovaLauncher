@@ -58,4 +58,30 @@
     <string name="cancel">Cancel</string>
     <string name="action_failed">Could not open that screen</string>
     <string name="system_theme_body">Armora themes everything it draws. The Android system theme lives outside the app: in the system partition images (system.img, product.img, the ramdisk, or the emulator VHD).\n\nADB: adb shell settings put secure ui_night_mode 2 for dark mode, and cmd overlay for accent overlays.\n\nRoot or Shizuku: WRITE_SECURE_SETTINGS lets an app write Settings.Secure, enough for night mode keys but not a full overlay swap.\n\nImage editing: mount the system image or VHD, add or replace an RRO overlay APK under /system/product/overlay, repack and boot the device.\n\nA launcher runs as an unprivileged app, so it cannot rewrite those images. Armora will not fake a system-wide switch.</string>
+
+    <!-- App menu (v2.4) -->
+    <string name="menu_open">Open</string>
+    <string name="menu_open_sub">Launch this app</string>
+    <string name="menu_app_info">App info</string>
+    <string name="menu_app_info_sub">System settings for this app</string>
+    <string name="menu_pin">Pin to dock</string>
+    <string name="menu_pin_sub">Keep it in the taskbar</string>
+    <string name="menu_unpin">Remove from dock</string>
+    <string name="menu_unpin_sub">Let the taskbar follow recents again</string>
+    <string name="menu_hide">Hide from drawer</string>
+    <string name="menu_hide_sub">Only hides it inside Armora</string>
+    <string name="menu_uninstall">Uninstall</string>
+    <string name="menu_uninstall_sub">Remove the app from this device</string>
+    <string name="pinned_done">Pinned to the dock</string>
+    <string name="unpinned_done">Removed from the dock</string>
+    <string name="hidden_done">Hidden from the drawer</string>
+    <string name="unhidden_done">Back in the drawer</string>
+    <string name="drawer_hint">Long-press an app for options · swipe down to close</string>
+    <string name="title_sort">Sort apps</string>
+    <string name="title_hidden_apps">Hidden apps</string>
+    <string name="subtitle_hidden_apps">%1$d hidden · tap to manage</string>
+    <string name="subtitle_hidden_none">Nothing hidden</string>
+    <string name="hidden_sheet_title">Hidden apps</string>
+    <string name="hidden_sheet_empty">Nothing is hidden. Long-press an app and choose Hide from drawer.</string>
+    <string name="unhide">Tap to unhide</string>
 </resources>

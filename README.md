@@ -4,7 +4,8 @@ An ultra-lightweight Android home screen launcher: painted aurora wallpaper, an 
 particle layer, a scalloped analog clock over gradient typography, a floating glass
 taskbar, a companion character, and an app drawer that opens instantly. Five gradient
 themes, four falling effects, drawer search, app long-press actions, and a real settings
-screen — all switchable in-app.
+screen — all switchable in-app. The drawer closes with a swipe down, long-press an app for
+info / pin / hide / uninstall, and the clock sizes itself to the screen.
 
 ![Home screen design mock](docs/design/home-mock.png)
 
@@ -32,8 +33,13 @@ screen — all switchable in-app.
 - **Companion** — Armora (white-haired gothic figure with a katana) or Aetheron (chibi), or
   none. Transparent PNGs in `drawable-nodpi/`.
 - **Drawer** — a full-height liquid-glass sheet that opens all the way to the top, 4–7 column
-  grid, staggered fade-and-rise entrance, a glass search field that filters the grid in place,
-  and long-press actions (app info, uninstall).
+  grid, staggered fade-and-rise entrance and a glass search field that filters the grid in
+  place. **Swipe down closes it** — on the grabber, on the drawer's empty areas, on the search
+  row, or on the grid when it is already scrolled to the top — and so does tapping the grabber
+  or the scrim.
+- **App menu** — long-press any app (in the drawer or the dock) for a bottom-sheet card: Open,
+  App info, Pin to dock, Hide from drawer, Uninstall. Hidden apps are managed from Settings
+  and are only hidden *inside Armora* — Android still lists them.
 - **Liquid glass** — the sheet and the taskbar are [GlassDrawable]s: the blurred wallpaper
   sampled *in place* behind each panel (a `BitmapShader` with a local matrix, so the sheet
   shows the wallpaper that is actually behind it), a **gradient** tint, a specular sheen, an
@@ -67,8 +73,8 @@ you return home.
 |---|---|
 | **Appearance** | Theme (5 presets) · Background (painted aurora / system wallpaper) · Colour intensity (soft / rich / vivid) · Gradient accents (on / off) |
 | **Motion** | Falling effect (stars / snow / petals / orbs / none) · Particle density (low / medium / high) |
-| **Home screen** | Companion (Armora / Aetheron / none) · Clock face (both / digital / analog) · Grid columns (4–7) · UI zoom (85 / 90 / 100 %) · 24-hour clock · Show date |
-| **Advanced** | Apply theme as wallpaper · System theme and VHD images (explainer) · About (version) · Reset to defaults |
+| **Home screen** | Companion (Armora / Aetheron / none) · Clock face (both / digital / analog) · App sort (name / most used) · Grid columns (4–7) · UI zoom (85 / 90 / 100 %) · 24-hour clock · Show date |
+| **Advanced** | Apply theme as wallpaper · System theme and VHD images (explainer) · **Hidden apps** (tap to unhide) · About (version) · Reset to defaults |
 
 Reset asks for confirmation and wipes the whole preference file, so it restores the real
 defaults rather than a hand-maintained second copy of them.
@@ -116,7 +122,11 @@ This is the part that matters on an emulator or a cheap device:
    app list survive it.
 7. **Glass is pre-blurred, not per-frame.** One ~200 KB blurred copy of the wallpaper backs
    both panels; the shader matrix means no per-panel capture or blur.
-8. **Shaders are built on size, not on draw.** The clock's rosette path, its rim/face
+8. **The home layout is weight-based, not offset-based.** The wordmark sits at the top, the
+   clock is centred in the remaining space and the dock is the last row, so the digital time
+   can never slide under the dock on a short or wide window. The clock face and the digital
+   type are sized from that measured height (`fitClock`).
+9. **Shaders are built on size, not on draw.** The clock's rosette path, its rim/face
    gradients, the numeral positions and every glass gradient are computed in
    `onSizeChanged`/`onBoundsChange`; a redraw allocates nothing and the clock only wakes five
    times a minute.
@@ -191,8 +201,10 @@ more needs root or an edited image.
   callbacks.
 - `AppRepository` — PackageManager query, icon decoding and the app-list cache, all on
   `Dispatchers.IO`.
-- `RecentsStore` + `AppLauncher` — the dock shows what you launched last (SharedPreferences,
-  newest first), falling back to the first few installed apps on a fresh install.
+- `AppMenu` — the long-press bottom sheet: Open / App info / Pin / Hide / Uninstall.
+- `DockStore` — apps pinned to the taskbar; pinned slots come first and recents fill the rest.
+- `HiddenApps` — the hidden-app set; `UsageStore` — launch counts that drive the "most used"
+  sort; `RecentsStore` + `AppLauncher` — what you launched last, newest first.
 - `Prefs` + `ThemePreset.palette()` — every setting and every colour, in one place.
 - `SettingsRow` + `SettingsAdapter` — the settings model (sealed: header / choice / toggle /
   action) and the adapter that renders it with the live palette.
@@ -218,7 +230,7 @@ flat vector at `res/mipmap/ic_launcher.xml`.
    ```bash
    adb install -r app-debug.apk
    ```
-3. Pushing a tag (`git tag v2.3 && git push origin v2.3`) additionally publishes a GitHub
+3. Pushing a tag (`git tag v2.4 && git push origin v2.4`) additionally publishes a GitHub
    Release with the APK attached.
 
 The workflow installs JDK 17 and the Android SDK, then runs `./gradlew assembleDebug` with the
@@ -272,7 +284,10 @@ For a signed release build, run `./gradlew assembleRelease` after adding a signi
 ## Known limitations
 
 - No home-screen widgets.
-- No folders or hand-pinned dock slots: the grid is alphabetical and the dock follows recents.
+- No folders. The drawer sorts by name or by usage; the dock takes up to three pinned apps
+  plus recents.
+- Hidden apps are hidden in Armora only — a launcher cannot remove an app from Android's own
+  app list or from the Play Store.
 - System-wide theming (dark mode, accent overlays) needs ADB, root or an edited system image —
   see the section above. The launcher will not pretend otherwise.
 - Settings are stored per-device in `SharedPreferences`; there is no export/import yet.

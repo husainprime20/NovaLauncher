@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -20,6 +21,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.util.TypedValue
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -75,6 +77,9 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var grid: RecyclerView
     private lateinit var progress: View
     private lateinit var emptyHint: TextView
+    private lateinit var clockStack: LinearLayout
+    private lateinit var sheetHandleTouch: View
+    private lateinit var drawerHint: TextView
     private lateinit var searchBar: LinearLayout
     private lateinit var searchField: EditText
     private lateinit var searchIcon: ImageView
@@ -86,6 +91,9 @@ class HomeActivity : AppCompatActivity() {
     private var appliedScale = 1f
     private var glassSignature: String? = null
     private var appAdapter: AppAdapter? = null
+    private var pullStartY = 0f
+    private var pullStartTime = 0L
+    private var pullTracking = false
     private var packageReceiverRegistered = false
 
     /** Refreshes the drawer when an app is installed, removed or updated. */
@@ -166,6 +174,9 @@ class HomeActivity : AppCompatActivity() {
         grid = findViewById(R.id.appGrid)
         progress = findViewById(R.id.drawerProgress)
         emptyHint = findViewById(R.id.drawerEmpty)
+        clockStack = findViewById(R.id.clockStack)
+        sheetHandleTouch = findViewById(R.id.sheetHandleTouch)
+        drawerHint = findViewById(R.id.drawerHint)
         searchBar = findViewById(R.id.searchBar)
         searchField = findViewById(R.id.searchField)
         searchIcon = findViewById(R.id.searchIcon)
@@ -197,6 +208,28 @@ class HomeActivity : AppCompatActivity() {
             false
         }
         scrim.setOnClickListener { closeDrawer() }
+
+        // Swipe down anywhere sensible to close the drawer: the grabber, the drawer's
+        // empty areas, the search row, and the grid when it is already scrolled to the top.
+        sheetHandleTouch.setOnClickListener { closeDrawer() }
+        sheetHandleTouch.setOnTouchListener { _, event ->
+            handlePull(event, translate = true, requireTop = false)
+        }
+        sheet.setOnTouchListener { _, event ->
+            handlePull(event, translate = true, requireTop = false)
+        }
+        searchBar.setOnTouchListener { _, event ->
+            handlePull(event, translate = false, requireTop = false)
+        }
+        grid.setOnTouchListener { _, event ->
+            handlePull(event, translate = false, requireTop = true)
+        }
+
+        // The clock is sized from the space actually available, so it can never collide
+        // with the dock on a short or wide screen.
+        clockStack.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) fitClock()
+        }
         sheet.setOnClickListener { /* swallow taps so nothing launches behind the glass */ }
 
         // The sheet is full-height; keep its header clear of the status bar.
@@ -224,6 +257,13 @@ class HomeActivity : AppCompatActivity() {
         particles.setAnimating(!drawerOpen)
         refreshDock()
         registerPackageReceiver()
+
+        // Sort order, hidden apps and installed apps can all have changed while we were
+        // away; rebuild the adapter on the next open.
+        appsRequested = false
+        appAdapter = null
+        drawerHint.visibility = if (Prefs.hintSeen(this)) View.GONE else View.VISIBLE
+        clockStack.post { fitClock() }
     }
 
     override fun onPause() {
@@ -278,6 +318,7 @@ class HomeActivity : AppCompatActivity() {
         searchIcon.setColorFilter(palette.accentSoft)
         searchField.setTextColor(palette.accent)
         searchField.setHintTextColor(palette.accentSoft)
+        drawerHint.setTextColor(palette.accentSoft)
 
         when (Prefs.companion(this)) {
             Mascot.ARMORA -> {
@@ -387,14 +428,24 @@ class HomeActivity : AppCompatActivity() {
 
     private fun refreshDock() {
         lifecycleScope.launch {
-            val recents = RecentsStore.keys(this@HomeActivity)
-            val apps = if (recents.isEmpty()) {
+            val hidden = HiddenApps.keys(this@HomeActivity)
+            val pinned = DockStore.keys(this@HomeActivity)
+
+            // Pinned apps first, then the most recent ones to fill the bar.
+            val keys = LinkedHashSet<String>()
+            keys.addAll(pinned)
+            for (key in RecentsStore.keys(this@HomeActivity)) {
+                if (keys.size >= DOCK_SIZE) break
+                keys.add(key)
+            }
+
+            val apps = if (keys.isEmpty()) {
                 AppRepository.launchableApps(this@HomeActivity, DOCK_SIZE)
             } else {
-                AppRepository.resolveApps(this@HomeActivity, recents, DOCK_SIZE)
+                AppRepository.resolveApps(this@HomeActivity, keys.toList(), DOCK_SIZE)
             }
             if (isFinishing || isDestroyed) return@launch
-            renderDock(apps)
+            renderDock(apps.filterNot { it.key in hidden })
         }
     }
 
@@ -420,6 +471,10 @@ class HomeActivity : AppCompatActivity() {
                 }
             )
             frame.setOnClickListener { launchApp(app) }
+            frame.setOnLongClickListener {
+                showAppMenu(app)
+                true
+            }
             dockApps.addView(frame)
         }
     }
@@ -480,10 +535,22 @@ class HomeActivity : AppCompatActivity() {
             if (isFinishing || isDestroyed) return@launch
 
             progress.visibility = View.GONE
+
+            val hidden = HiddenApps.keys(this@HomeActivity)
+            val usage = UsageStore.counts(this@HomeActivity)
+            val visible = apps.filterNot { it.key in hidden }
+            val ordered = when (Prefs.sort(this@HomeActivity)) {
+                AppSort.NAME -> visible
+                AppSort.USAGE -> visible.sortedWith(
+                    compareByDescending<AppInfo> { usage[it.key] ?: 0 }
+                        .thenBy { it.label.lowercase(Locale.getDefault()) }
+                )
+            }
+
             val adapter = AppAdapter(
-                all = apps,
+                all = ordered,
                 onAppClick = { app -> launchApp(app) },
-                onAppLongClick = { app -> showAppOptions(app) }
+                onAppLongClick = { app -> showAppMenu(app) }
             )
             appAdapter = adapter
             grid.adapter = adapter
@@ -530,25 +597,122 @@ class HomeActivity : AppCompatActivity() {
 
     // -------------------------------------------------------------- app options
 
-    /** Long press: the two system actions a launcher can legally perform. */
-    private fun showAppOptions(app: AppInfo) {
-        val options = arrayOf(getString(R.string.app_info), getString(R.string.uninstall))
-        AlertDialog.Builder(this)
-            .setTitle(app.label)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> startPackageIntent(
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", app.packageName, null)
-                        )
+    /**
+     * Long press: open, app info, pin to the dock, hide from the drawer, uninstall.
+     * Nothing here pretends to do more than Android allows an unprivileged launcher.
+     */
+    private fun showAppMenu(app: AppInfo) {
+        Prefs.setHintSeen(this, true)
+        drawerHint.visibility = View.GONE
+
+        AppMenu.show(
+            context = this,
+            palette = palette,
+            app = app,
+            pinned = DockStore.isPinned(this, app.key)
+        ) { action ->
+            when (action) {
+                AppMenu.ACTION_OPEN -> launchApp(app)
+                AppMenu.ACTION_INFO -> startPackageIntent(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", app.packageName, null)
                     )
-                    else -> startPackageIntent(
-                        Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
-                    )
+                )
+                AppMenu.ACTION_PIN -> {
+                    DockStore.pin(this, app.key)
+                    refreshDock()
+                    toast(R.string.pinned_done)
                 }
+                AppMenu.ACTION_PINNED -> {
+                    DockStore.unpin(this, app.key)
+                    refreshDock()
+                    toast(R.string.unpinned_done)
+                }
+                AppMenu.ACTION_HIDE -> {
+                    HiddenApps.hide(this, app.key)
+                    reloadApps()
+                    toast(R.string.hidden_done)
+                }
+                AppMenu.ACTION_UNINSTALL -> startPackageIntent(
+                    Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
+                )
             }
-            .show()
+        }
+    }
+
+    private fun toast(resId: Int) {
+        Toast.makeText(this, resId, Toast.LENGTH_SHORT).show()
+    }
+
+    // -------------------------------------------------------------- drawer pull
+
+    /**
+     * Drag-down-to-close. Returns false so children keep receiving events; only the
+     * grabber and the drawer's empty areas also translate the sheet live.
+     */
+    private fun handlePull(event: MotionEvent, translate: Boolean, requireTop: Boolean): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pullStartY = event.rawY
+                pullStartTime = SystemClock.uptimeMillis()
+                pullTracking = !requireTop || !grid.canScrollVertically(-1)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (!pullTracking) return false
+                val dy = event.rawY - pullStartY
+                if (dy < 0f) {
+                    // Upward: that is a scroll, not a dismissal.
+                    pullTracking = false
+                    if (translate) animateSheetBack()
+                    return false
+                }
+                if (translate) sheet.translationY = dy
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!pullTracking) {
+                    if (translate) animateSheetBack()
+                    return false
+                }
+                val dy = (event.rawY - pullStartY).coerceAtLeast(0f)
+                val elapsed = (SystemClock.uptimeMillis() - pullStartTime).coerceAtLeast(1L)
+                val velocity = dy / elapsed * 1000f
+                val dismiss = dy > dp(56f) && (velocity > 420f || dy > dp(120f))
+                pullTracking = false
+                if (dismiss) closeDrawer() else if (translate) animateSheetBack()
+            }
+        }
+        return false
+    }
+
+    private fun animateSheetBack() {
+        if (!drawerOpen) return
+        sheet.animate().translationY(0f).setDuration(SNAP_MS).start()
+    }
+
+    // ---------------------------------------------------------------- clock fit
+
+    /**
+     * Sizes the clock from the height of the space between the wordmark and the dock,
+     * so the face and the digital time always fit no matter the screen shape.
+     */
+    private fun fitClock() {
+        val available = clockStack.height
+        if (available <= 0) return
+        val density = resources.displayMetrics.density
+
+        val face = (available * 0.58f).coerceIn(96f * density, 190f * density).toInt()
+        val params = analogClock.layoutParams
+        if (params.width != face || params.height != face) {
+            params.width = face
+            params.height = face
+            analogClock.layoutParams = params
+        }
+
+        val timePx = (available * 0.20f).coerceIn(30f * density, 54f * density)
+        clockText.setTextSize(TypedValue.COMPLEX_UNIT_PX, timePx)
     }
 
     private fun startPackageIntent(intent: Intent) {
@@ -611,6 +775,7 @@ class HomeActivity : AppCompatActivity() {
     // --------------------------------------------------------------------- misc
 
     private fun launchApp(app: AppInfo) {
+        UsageStore.record(this, app.key)
         if (AppLauncher.launch(this, app)) {
             drawerOpen = false
             backCallback.isEnabled = false
@@ -631,6 +796,7 @@ class HomeActivity : AppCompatActivity() {
 
         const val DOCK_SIZE = 3
         const val SHEET_MS = 190L
+        const val SNAP_MS = 140L
         const val SCRIM_MS = 140L
         const val SCRIM_COLOR = 0xB305060A.toInt()
         const val MAX_WALLPAPER_WIDTH = 1080
