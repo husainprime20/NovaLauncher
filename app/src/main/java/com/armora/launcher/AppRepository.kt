@@ -1,10 +1,11 @@
-package com.litelauncher
+package com.armora.launcher
 
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -26,11 +27,34 @@ object AppRepository {
         val activityName: String
     )
 
-    /** All launchable apps, alphabetically. [limit] caps how many icons get decoded. */
-    suspend fun loadLaunchableApps(
+    @Volatile
+    private var cachedApps: List<AppInfo> = emptyList()
+
+    @Volatile
+    private var cachedAtMillis: Long = 0L
+
+    /**
+     * All launchable apps, alphabetically.
+     *
+     * The full list is cached for [CACHE_TTL_MS] so opening the drawer a second
+     * time is instant. A small [limit] (the dock asking for three icons) is served
+     * without populating the cache, and only decodes that many icons — otherwise
+     * every cold start would pay for a hundred bitmap decodes it never shows.
+     */
+    suspend fun launchableApps(
         context: Context,
-        limit: Int = Int.MAX_VALUE
+        limit: Int = Int.MAX_VALUE,
+        forceRefresh: Boolean = false
     ): List<AppInfo> = withContext(Dispatchers.IO) {
+        val now = SystemClock.elapsedRealtime()
+        val snapshot = cachedApps
+        if (!forceRefresh &&
+            snapshot.isNotEmpty() &&
+            now - cachedAtMillis < CACHE_TTL_MS
+        ) {
+            return@withContext if (limit >= snapshot.size) snapshot else snapshot.take(limit)
+        }
+
         val packageManager = context.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -61,7 +85,20 @@ object AppRepository {
         }
 
         entries.sortBy { it.label.lowercase(Locale.getDefault()) }
-        entries.take(limit).map { toAppInfo(packageManager, it) }
+
+        // Decode icons only for what will actually be shown; cache only full loads.
+        val apps = entries.take(limit).map { toAppInfo(packageManager, it) }
+        if (limit >= CACHE_MIN_SIZE) {
+            cachedApps = apps
+            cachedAtMillis = now
+        }
+        apps
+    }
+
+    /** Drops the cached list, e.g. after the user installs something new. */
+    fun invalidateCache() {
+        cachedApps = emptyList()
+        cachedAtMillis = 0L
     }
 
     /**
@@ -143,6 +180,11 @@ object AppRepository {
         }
         return (raw ?: fallbackName).toString().trim().ifEmpty { null }
     }
+
+    private const val CACHE_TTL_MS = 60_000L
+
+    /** A request at least this large is treated as "full list" and cached. */
+    private const val CACHE_MIN_SIZE = 12
 
     private fun safeDefaultIcon(packageManager: PackageManager) =
         try {

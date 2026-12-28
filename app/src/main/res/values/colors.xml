@@ -1,26 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Static defaults, matching the Armora preset. The live colours come from
+    ThemePreset.palette() at runtime; these exist for XML and for elements that
+    are deliberately theme-independent (labels, ripple, launcher icon).
+-->
 <resources>
-    <!-- AETHERON palette: void black, violet neon, glass panels. -->
-    <color name="void_black">#FF050309</color>
-    <color name="void_violet">#FF170F2B</color>
-
-    <!-- Glass surfaces -->
-    <color name="panel">#F20C0818</color>
-    <color name="panel_glass">#C70F0A1E</color>
-    <color name="hairline">#59A47CFF</color>
-
-    <!-- Neon accents -->
-    <color name="accent">#FFA47CFF</color>
-    <color name="accent_bright">#FFE3CCFF</color>
-    <color name="accent_deep">#FF6D3BB8</color>
-
-    <!-- Text -->
-    <color name="text_primary">#FFF4EFFF</color>
-    <color name="text_dim">#FFA99BC4</color>
-
-    <color name="scrim">#B3050309</color>
-    <color name="ripple">#40A47CFF</color>
-    <color name="snow">#EBE4FF</color>
-
-    <color name="ic_launcher_background">#FF07040E</color>
+    <color name="void_black">#FF05060A</color>
+    <color name="text_primary">#FFF2F5FA</color>
+    <color name="text_dim">#FF9AA3B5</color>
+    <color name="hairline">#4DF2F5FA</color>
+    <color name="ripple">#33F2F5FA</color>
+    <color name="accent">#FFF2F5FA</color>
+    <color name="panel">#E60B0D14</color>
+    <color name="scrim">#B305060A</color>
+    <color name="ic_launcher_background">#FF05060A</color>
 </resources>

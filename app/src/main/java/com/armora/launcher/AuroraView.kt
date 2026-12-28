@@ -1,9 +1,10 @@
-package com.litelauncher
+package com.armora.launcher
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -17,13 +18,13 @@ import android.view.View
 import kotlin.math.max
 
 /**
- * The wallpaper: soft additive aurora ribbons over a violet-to-void gradient,
- * finished with a vignette so the corners settle into black.
+ * The wallpaper: soft additive aurora ribbons over a two-tone gradient, finished
+ * with a vignette so the corners settle into black.
  *
- * The ribbons are blurred strokes, which are expensive to rasterise — so the
- * whole thing is rendered **once** into a half-resolution bitmap whenever the
- * view size changes, then blitted on every draw. Half resolution is invisible
- * for glows this soft and cuts the buffer to roughly 2.5 MB at 1080x2400.
+ * The ribbons are blurred strokes, which are expensive to rasterise — so the whole
+ * thing is rendered **once** into a half-resolution bitmap whenever the size or the
+ * palette changes, then blitted on every draw. Half resolution is invisible for
+ * glows this soft and keeps the buffer around 2.5 MB at 1080x2400.
  */
 class AuroraView @JvmOverloads constructor(
     context: Context,
@@ -34,37 +35,52 @@ class AuroraView @JvmOverloads constructor(
     private class Ribbon(
         /** Baseline height as a fraction of the view. */
         val yFraction: Float,
-        /** How much the baseline rises from the left edge to the right, as a fraction. */
+        /** How much the baseline rises from the left edge to the right. */
         val slope: Float,
         /** Wave amplitude, as a fraction of the view height. */
         val amplitudeFraction: Float,
         val thicknessDp: Float,
-        val color: Int,
         val bend: Float
     )
 
+    private var palette: Palette? = null
     private var aurora: Bitmap? = null
     private val dst = Rect()
     private val blit = Paint(Paint.FILTER_BITMAP_FLAG)
 
+    /** Applies a theme; re-renders immediately (one-off cost) if the view is sized. */
+    fun setPalette(newPalette: Palette) {
+        if (palette == newPalette) return
+        palette = newPalette
+        renderNow()
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        dst.set(0, 0, w, h)
+        renderNow()
+    }
+
+    private fun renderNow() {
+        val w = width
+        val h = height
         if (w <= 0 || h <= 0) return
         aurora?.recycle()
         aurora = render(w, h)
-        dst.set(0, 0, w, h)
+        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         val bitmap = aurora
         if (bitmap == null || bitmap.isRecycled) {
-            canvas.drawColor(BASE_TOP)
+            canvas.drawColor(palette?.backgroundBottom ?: FALLBACK_BOTTOM)
             return
         }
         canvas.drawBitmap(bitmap, null, dst, blit)
     }
 
     private fun render(fullWidth: Int, fullHeight: Int): Bitmap {
+        val active = palette ?: ThemePreset.ARMORA.palette()
         val bw = max(1, fullWidth / 2)
         val bh = max(1, fullHeight / 2)
         val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
@@ -74,11 +90,12 @@ class AuroraView @JvmOverloads constructor(
         val w = bw.toFloat()
         val h = bh.toFloat()
 
-        // 1. Base wash: violet at the top, near-black at the bottom.
+        // 1. Base wash, with a midpoint blended between the two theme tones.
+        val mid = blend(active.backgroundTop, active.backgroundBottom, 0.55f)
         val base = Paint().apply {
             shader = LinearGradient(
                 0f, 0f, 0f, h,
-                intArrayOf(0xFF1A1030.toInt(), 0xFF0A0614.toInt(), BASE_BOTTOM),
+                intArrayOf(active.backgroundTop, mid, active.backgroundBottom),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
@@ -86,7 +103,9 @@ class AuroraView @JvmOverloads constructor(
         canvas.drawRect(0f, 0f, w, h, base)
 
         // 2. Aurora ribbons, added together so overlaps bloom instead of muddying.
-        for (ribbon in RIBBONS) {
+        RIBBONS.forEachIndexed { index, ribbon ->
+            val color = active.ribbons[index % active.ribbons.size]
+
             // Ribbons run diagonally, low on the left and high on the right, with a
             // wave riding on top of that baseline.
             fun baseline(xFraction: Float) =
@@ -97,7 +116,7 @@ class AuroraView @JvmOverloads constructor(
                 style = Paint.Style.STROKE
                 strokeWidth = thickness
                 strokeCap = Paint.Cap.ROUND
-                color = ribbon.color
+                this.color = color
                 maskFilter = BlurMaskFilter(thickness * 0.55f, BlurMaskFilter.Blur.NORMAL)
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
             }
@@ -123,15 +142,14 @@ class AuroraView @JvmOverloads constructor(
         val bloom = Paint().apply {
             shader = RadialGradient(
                 w * 0.55f, h * 0.42f, max(w, h) * 0.72f,
-                intArrayOf(0x30B98CFF, 0x00000000),
+                intArrayOf(active.bloom, 0x00000000),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
         canvas.drawRect(0f, 0f, w, h, bloom)
 
-        // 4. Vignette: pull the edges and the bottom third down into black so the
-        //    dock and the wordmark sit on quiet ground.
+        // 4. Vignette and floor fade, so the dock and the wordmark sit on quiet ground.
         val vignette = Paint().apply {
             shader = RadialGradient(
                 w * 0.5f, h * 0.42f, max(w, h) * 0.80f,
@@ -155,16 +173,22 @@ class AuroraView @JvmOverloads constructor(
         return bitmap
     }
 
+    private fun blend(top: Int, bottom: Int, fraction: Float): Int {
+        val r = (Color.red(top) + (Color.red(bottom) - Color.red(top)) * fraction).toInt()
+        val g = (Color.green(top) + (Color.green(bottom) - Color.green(top)) * fraction).toInt()
+        val b = (Color.blue(top) + (Color.blue(bottom) - Color.blue(top)) * fraction).toInt()
+        return Color.rgb(r, g, b)
+    }
+
     private companion object {
-        const val BASE_TOP = 0xFF1A1030.toInt()
-        const val BASE_BOTTOM = 0xFF050309.toInt()
+        const val FALLBACK_BOTTOM = 0xFF05060A.toInt()
 
         val RIBBONS = listOf(
-            Ribbon(0.30f, 0.16f, 0.10f, 110f, 0xB38B5CF6.toInt(), 1.0f),
-            Ribbon(0.44f, 0.20f, 0.12f, 140f, 0x8F7C3AED.toInt(), -0.8f),
-            Ribbon(0.52f, 0.12f, 0.09f, 95f, 0x99C084FC.toInt(), 1.5f),
-            Ribbon(0.66f, 0.22f, 0.13f, 150f, 0x8B6D28D9.toInt(), -1.2f),
-            Ribbon(0.80f, 0.14f, 0.08f, 105f, 0x66933EA8.toInt(), 0.9f)
+            Ribbon(0.30f, 0.16f, 0.10f, 110f, 1.0f),
+            Ribbon(0.44f, 0.20f, 0.12f, 140f, -0.8f),
+            Ribbon(0.52f, 0.12f, 0.09f, 95f, 1.5f),
+            Ribbon(0.66f, 0.22f, 0.13f, 150f, -1.2f),
+            Ribbon(0.80f, 0.14f, 0.08f, 105f, 0.9f)
         )
     }
 }

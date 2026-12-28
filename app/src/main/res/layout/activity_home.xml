@@ -4,15 +4,15 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Painted wallpaper: violet aurora ribbons over void black. -->
-    <com.litelauncher.AuroraView
+    <!-- Painted wallpaper: aurora ribbons over a two-tone gradient. -->
+    <com.armora.launcher.AuroraView
         android:id="@+id/aurora"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Slow snow: tiny drifting flakes and asterisks. -->
-    <com.litelauncher.SnowView
-        android:id="@+id/snow"
+    <!-- Ambient layer: stars / snow / petals / orbs. -->
+    <com.armora.launcher.ParticleView
+        android:id="@+id/particles"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
@@ -21,29 +21,30 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="44dp"
+        android:layout_marginTop="38dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <View
-            android:layout_width="26dp"
+            android:layout_width="20dp"
             android:layout_height="1dp"
             android:background="@drawable/divider_fade" />
 
         <TextView
+            android:id="@+id/wordmark"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="10dp"
-            android:layout_marginRight="10dp"
+            android:layout_marginLeft="9dp"
+            android:layout_marginRight="9dp"
             android:fontFamily="sans-serif-medium"
-            android:letterSpacing="0.42"
+            android:letterSpacing="0.40"
             android:text="@string/wordmark"
-            android:textColor="@color/accent_bright"
-            android:textSize="13sp"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <View
-            android:layout_width="26dp"
+            android:layout_width="20dp"
             android:layout_height="1dp"
             android:background="@drawable/divider_fade"
             android:rotation="180" />
@@ -53,7 +54,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="140dp"
+        android:layout_marginTop="108dp"
         android:gravity="center_horizontal"
         android:orientation="vertical">
 
@@ -63,47 +64,45 @@
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-thin"
             android:includeFontPadding="false"
-            android:letterSpacing="-0.04"
+            android:letterSpacing="-0.03"
             android:textColor="@color/text_primary"
-            android:textSize="62sp" />
+            android:textSize="46sp" />
 
         <TextView
             android:id="@+id/dateText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:letterSpacing="0.24"
+            android:layout_marginTop="5dp"
+            android:letterSpacing="0.22"
             android:textAllCaps="true"
             android:textColor="@color/text_dim"
-            android:textSize="10sp" />
+            android:textSize="8sp" />
     </LinearLayout>
 
-    <!-- Companion character, sitting above the taskbar like the reference. -->
+    <!-- Companion character, above the taskbar. -->
     <ImageView
-        android:id="@+id/mascot"
-        android:layout_width="126dp"
-        android:layout_height="210dp"
+        android:id="@+id/companion"
+        android:layout_width="96dp"
+        android:layout_height="164dp"
         android:layout_gravity="bottom|end"
-        android:layout_marginEnd="4dp"
-        android:layout_marginBottom="116dp"
+        android:layout_marginEnd="2dp"
+        android:layout_marginBottom="84dp"
         android:contentDescription="@null"
-        android:scaleType="fitCenter"
-        android:src="@drawable/aetheron_mascot" />
+        android:scaleType="fitCenter" />
 
-    <!-- Floating taskbar: recent apps, a divider, then the drawer key. -->
+    <!-- Floating taskbar: recents, a divider, the drawer key and settings. -->
     <LinearLayout
         android:id="@+id/dock"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="26dp"
-        android:background="@drawable/bg_glass_dock"
+        android:layout_marginBottom="20dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="8dp"
-        android:paddingTop="7dp"
-        android:paddingRight="8dp"
-        android:paddingBottom="7dp">
+        android:paddingLeft="6dp"
+        android:paddingTop="6dp"
+        android:paddingRight="6dp"
+        android:paddingBottom="6dp">
 
         <LinearLayout
             android:id="@+id/dockApps"
@@ -115,26 +114,141 @@
         <View
             android:id="@+id/dockDivider"
             android:layout_width="1dp"
-            android:layout_height="26dp"
-            android:layout_marginLeft="10dp"
-            android:layout_marginRight="10dp"
-            android:background="@color/hairline" />
+            android:layout_height="22dp"
+            android:layout_marginLeft="7dp"
+            android:layout_marginRight="7dp" />
 
         <FrameLayout
-            android:id="@+id/dockDrawerButton"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:id="@+id/dockGrid"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:background="@drawable/bg_dock_slot"
             android:clickable="true"
             android:focusable="true">
 
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:id="@+id/dockGridIcon"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
                 android:layout_gravity="center"
                 android:contentDescription="@string/open_app_drawer"
-                android:src="@drawable/ic_grid"
-                android:tint="@color/accent_bright" />
+                android:src="@drawable/ic_grid" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/dockSettings"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/bg_dock_slot"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:id="@+id/dockSettingsIcon"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/open_settings"
+                android:src="@drawable/ic_tune" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- Drawer overlay: lives in this window, so opening costs no activity launch.
+         Left INVISIBLE rather than GONE so its height is known before animating. -->
+    <View
+        android:id="@+id/scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="invisible" />
+
+    <LinearLayout
+        android:id="@+id/sheet"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="116dp"
+        android:orientation="vertical"
+        android:paddingTop="10dp"
+        android:paddingBottom="12dp"
+        android:visibility="invisible">
+
+        <View
+            android:id="@+id/sheetHandle"
+            android:layout_width="32dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="20dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginRight="20dp"
+            android:layout_marginBottom="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:background="@drawable/divider_fade"
+                android:rotation="180" />
+
+            <TextView
+                android:id="@+id/sheetLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="10dp"
+                android:layout_marginRight="10dp"
+                android:letterSpacing="0.28"
+                android:text="@string/all_apps"
+                android:textColor="@color/text_dim"
+                android:textSize="8sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:background="@drawable/divider_fade" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/appGrid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingLeft="8dp"
+                android:paddingTop="2dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="6dp"
+                android:scrollbars="none" />
+
+            <ProgressBar
+                android:id="@+id/drawerProgress"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center" />
+
+            <TextView
+                android:id="@+id/drawerEmpty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:letterSpacing="0.1"
+                android:text="@string/drawer_empty"
+                android:textColor="@color/text_dim"
+                android:textSize="11sp"
+                android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
 

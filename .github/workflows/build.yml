@@ -136,7 +136,7 @@ jobs:
               fail=1
             fi
           }
-          check "package: name='com.litelauncher'" "package id is com.litelauncher"
+          check "package: name='com.armora.launcher'" "package id is com.armora.launcher"
           check "targetSdkVersion:'34'" "targetSdk is 34"
           check "launchable-activity" "has a launchable activity"
 
@@ -184,7 +184,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v5
         with:
-          name: LiteLauncher-debug-apk
+          name: Armora-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30

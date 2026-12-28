@@ -18,17 +18,19 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Aetheron">
+        android:theme="@style/Theme.Armora">
 
-        <!-- The home screen itself: HOME + LAUNCHER is what makes Android offer
-             this app as a launcher choice. -->
+        <!-- The home screen: HOME + LAUNCHER is what makes Android offer this app
+             as a launcher choice. Orientation changes are handled in place so the
+             wallpaper bitmap and the app list are not rebuilt on rotation. -->
         <activity
             android:name=".HomeActivity"
             android:clearTaskOnLaunch="true"
+            android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
-            android:theme="@style/Theme.Aetheron">
+            android:theme="@style/Theme.Armora">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -37,12 +39,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Translucent drawer overlay; purely internal, so not exported. -->
         <activity
-            android:name=".AppDrawerActivity"
-            android:excludeFromRecents="true"
+            android:name=".SettingsActivity"
             android:exported="false"
-            android:theme="@style/Theme.Aetheron.Drawer" />
+            android:parentActivityName=".HomeActivity"
+            android:theme="@style/Theme.Armora" />
     </application>
 
 </manifest>

@@ -8,15 +8,15 @@
     android:focusable="true"
     android:gravity="center_horizontal"
     android:orientation="vertical"
-    android:paddingLeft="4dp"
-    android:paddingTop="11dp"
-    android:paddingRight="4dp"
-    android:paddingBottom="11dp">
+    android:paddingLeft="2dp"
+    android:paddingTop="8dp"
+    android:paddingRight="2dp"
+    android:paddingBottom="8dp">
 
     <ImageView
         android:id="@+id/appIcon"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:contentDescription="@null"
         android:scaleType="fitCenter" />
 
@@ -24,11 +24,11 @@
         android:id="@+id/appLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:gravity="center_horizontal"
         android:maxLines="1"
         android:textColor="@color/text_dim"
-        android:textSize="10sp" />
+        android:textSize="9sp" />
 
 </LinearLayout>

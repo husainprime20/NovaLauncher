@@ -1,4 +1,4 @@
-package com.litelauncher
+package com.armora.launcher
 
 import android.graphics.drawable.Drawable
 

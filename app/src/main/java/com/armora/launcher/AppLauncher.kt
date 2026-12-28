@@ -1,4 +1,4 @@
-package com.litelauncher
+package com.armora.launcher
 
 import android.content.Context
 import android.content.Intent
