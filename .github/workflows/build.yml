@@ -167,6 +167,15 @@ jobs:
 
           # Dump the full badging (minus the long per-locale label list) so the
           # manifest contents are reviewable straight from the annotations.
+          # A debug APK must be signed to be installable; verify the signature.
+          APKSIGNER=$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -n "$APKSIGNER" ] && "$APKSIGNER" verify "$APK" > /dev/null 2>&1; then
+            echo "::notice title=APK check passed::APK signature verifies (installable)"
+          else
+            echo "::error title=APK check FAILED::APK is unsigned or its signature does not verify"
+            fail=1
+          fi
+
           echo "$BADGING" | grep -vE "^application-label-[a-z]{2,3}:" | head -30 \
             | while IFS= read -r line; do echo "::notice title=APK badging::$line"; done
 
