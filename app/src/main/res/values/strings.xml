@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Armora</string>
+    <string name="wordmark">ARMORA</string>
+    <string name="all_apps">ALL APPS</string>
+    <string name="drawer_empty">No apps found</string>
+    <string name="app_missing">%1$s is no longer installed</string>
+    <string name="open_app_drawer">Open app drawer</string>
+    <string name="open_settings">Settings</string>
+    <string name="done">DONE</string>
+
+    <!-- Settings -->
+    <string name="density_low">Low</string>
+    <string name="density_medium">Medium</string>
+    <string name="density_high">High</string>
+    <string name="reset_defaults">RESET TO DEFAULTS</string>
+    <string name="scale_85">85%</string>
+    <string name="scale_90">90%</string>
+    <string name="scale_100">100%</string>
+    <string name="wallpaper_applied">Wallpaper applied</string>
+    <string name="wallpaper_failed">Could not set the wallpaper</string>
+
+    <!-- Settings screen (v2.2) -->
+    <string name="back">Back</string>
+    <string name="section_appearance">APPEARANCE</string>
+    <string name="section_motion">MOTION</string>
+    <string name="section_home">HOME SCREEN</string>
+    <string name="section_advanced">ADVANCED</string>
+    <string name="title_theme">Theme</string>
+    <string name="title_background">Background</string>
+    <string name="title_effect">Falling effect</string>
+    <string name="title_density">Particle density</string>
+    <string name="title_companion">Companion</string>
+    <string name="title_columns">Grid columns</string>
+    <string name="title_zoom">UI zoom</string>
+    <string name="title_clock_face">Clock face</string>
+    <string name="title_intensity">Colour intensity</string>
+    <string name="title_gradients">Gradient accents</string>
+    <string name="subtitle_gradients">Blend accent colours into gradient fills</string>
+    <string name="title_clock24">24-hour clock</string>
+    <string name="subtitle_clock24">Show 13:00 instead of 1:00 PM</string>
+    <string name="title_show_date">Show date</string>
+    <string name="subtitle_show_date">Weekday and date under the clock</string>
+    <string name="title_wallpaper">Apply theme as wallpaper</string>
+    <string name="subtitle_wallpaper">Push the current palette to the system wallpaper</string>
+    <string name="title_system_theme">System theme and VHD images</string>
+    <string name="subtitle_system_theme">What a launcher can and cannot change</string>
+    <string name="title_about">Armora Launcher</string>
+    <string name="subtitle_about">Version %1$s · com.armora.launcher</string>
+    <string name="title_reset">Reset to defaults</string>
+    <string name="subtitle_reset">Restore every setting to its default value</string>
+    <string name="reset_done">Settings restored</string>
+    <string name="reset_confirm">Restore every setting to its default value?</string>
+    <string name="hint_search">Search apps</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="no_results">No matching apps</string>
+    <string name="cancel">Cancel</string>
+    <string name="action_failed">Could not open that screen</string>
+    <string name="system_theme_body">Armora themes everything it draws. The Android system theme lives outside the app: in the system partition images (system.img, product.img, the ramdisk, or the emulator VHD).\n\nADB: adb shell settings put secure ui_night_mode 2 for dark mode, and cmd overlay for accent overlays.\n\nRoot or Shizuku: WRITE_SECURE_SETTINGS lets an app write Settings.Secure, enough for night mode keys but not a full overlay swap.\n\nImage editing: mount the system image or VHD, add or replace an RRO overlay APK under /system/product/overlay, repack and boot the device.\n\nA launcher runs as an unprivileged app, so it cannot rewrite those images. Armora will not fake a system-wide switch.</string>
+
+    <!-- App menu (v2.4) -->
+    <string name="menu_open">Open</string>
+    <string name="menu_open_sub">Launch this app</string>
+    <string name="menu_app_info">App info</string>
+    <string name="menu_app_info_sub">System settings for this app</string>
+    <string name="menu_pin">Pin to dock</string>
+    <string name="menu_pin_sub">Keep it in the taskbar</string>
+    <string name="menu_unpin">Remove from dock</string>
+    <string name="menu_unpin_sub">Let the taskbar follow recents again</string>
+    <string name="menu_hide">Hide from drawer</string>
+    <string name="menu_hide_sub">Only hides it inside Armora</string>
+    <string name="menu_uninstall">Uninstall</string>
+    <string name="menu_uninstall_sub">Remove the app from this device</string>
+    <string name="pinned_done">Pinned to the dock</string>
+    <string name="unpinned_done">Removed from the dock</string>
+    <string name="hidden_done">Hidden from the drawer</string>
+    <string name="unhidden_done">Back in the drawer</string>
+    <string name="drawer_hint">Long-press an app for options · swipe down to close</string>
+    <string name="title_sort">Sort apps</string>
+    <string name="title_hidden_apps">Hidden apps</string>
+    <string name="subtitle_hidden_apps">%1$d hidden · tap to manage</string>
+    <string name="subtitle_hidden_none">Nothing hidden</string>
+    <string name="hidden_sheet_title">Hidden apps</string>
+    <string name="hidden_sheet_empty">Nothing is hidden. Long-press an app and choose Hide from drawer.</string>
+    <string name="unhide">Tap to unhide</string>
+</resources>

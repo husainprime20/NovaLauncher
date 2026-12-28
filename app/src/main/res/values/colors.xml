@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Static defaults, matching the Armora preset. The live colours come from
+    ThemePreset.palette() at runtime; these exist for XML and for elements that
+    are deliberately theme-independent (labels, ripple, launcher icon).
+-->
+<resources>
+    <color name="void_black">#FF05060A</color>
+    <color name="text_primary">#FFF2F5FA</color>
+    <color name="text_dim">#FF9AA3B5</color>
+    <color name="hairline">#4DF2F5FA</color>
+    <color name="ripple">#33F2F5FA</color>
+    <color name="accent">#FFF2F5FA</color>
+    <color name="panel">#E60B0D14</color>
+    <color name="scrim">#B305060A</color>
+    <color name="ic_launcher_background">#FF05060A</color>
+</resources>
