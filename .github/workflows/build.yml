@@ -1,7 +1,7 @@
 name: Build APK
 
-# Runs on every push (including feature/arena branches), on PRs, on version tags,
-# and on demand from the Actions tab.
+# Runs on every push (any branch), on pull requests, on version tags, and on
+# demand from the Actions tab.
 on:
   push:
     branches: ['**']
@@ -25,43 +25,90 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
+      # The ubuntu runner image already ships the Android SDK and has ANDROID_HOME
+      # set, so there is no need for a third-party setup action here. We only make
+      # sure the exact platform/build-tools this project targets are present.
+      - name: Configure Android SDK
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+            SDK="/usr/local/lib/android/sdk"
+          fi
+          if [ ! -d "$SDK" ]; then
+            echo "::error::No Android SDK found on this runner."
+            exit 1
+          fi
 
-      # Provides a system `gradle` as a fallback in case the committed wrapper
-      # jar is ever unusable, and gives us dependency/build caching either way.
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+          echo "Using Android SDK at $SDK"
+          echo "Installed platforms:   $(ls "$SDK/platforms" 2>/dev/null | tr '\n' ' ')"
+          echo "Installed build-tools: $(ls "$SDK/build-tools" 2>/dev/null | tr '\n' ' ')"
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ] && [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            # Non-fatal: if these are already installed (normal case) this is quick.
+            "$SDKMANAGER" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
+              || echo "::warning::sdkmanager could not install packages; continuing with what is present."
+          else
+            echo "::warning::sdkmanager not found; continuing with the preinstalled SDK."
+          fi
+
+          # Be explicit for Gradle as well as relying on ANDROID_HOME.
+          echo "sdk.dir=$SDK" > local.properties
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
 
       - name: Assemble debug APK
         run: |
           chmod +x gradlew
+
           if ./gradlew --version > /dev/null 2>&1; then
             echo "Building with the project's Gradle wrapper"
-            ./gradlew --no-daemon --stacktrace assembleDebug
+            set +e
+            ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee build.log
+            status=${PIPESTATUS[0]}
+            set -e
+          elif command -v gradle > /dev/null 2>&1; then
+            echo "::warning::Gradle wrapper unusable here - falling back to the system Gradle"
+            set +e
+            gradle --no-daemon --stacktrace assembleDebug 2>&1 | tee build.log
+            status=${PIPESTATUS[0]}
+            set -e
           else
-            echo "::warning::Gradle wrapper unusable in this environment - falling back to system Gradle"
-            gradle --no-daemon --stacktrace assembleDebug
+            echo "::error::Neither the Gradle wrapper nor a system Gradle is usable."
+            exit 1
+          fi
+
+          if [ "$status" -ne 0 ]; then
+            # Re-emit the useful part of the failure as annotations, so it is
+            # visible from the API/UI without downloading the full log.
+            grep -E "^(e: |w: .*(error|Error))|^> Task .*FAILED|error:|FAILURE:|What went wrong" -A2 build.log \
+              | head -40 \
+              | while IFS= read -r line; do
+                  [ -n "$line" ] && echo "::error title=Gradle build error::$line"
+                done || true
+            exit "$status"
           fi
 
       - name: Report APK details
         run: |
           APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then
+            echo "::error::Build reported success but produced no APK."
+            exit 1
+          fi
           echo "APK: $APK"
           ls -lh "$APK"
           echo "sha256: $(sha256sum "$APK" | cut -d' ' -f1)"
