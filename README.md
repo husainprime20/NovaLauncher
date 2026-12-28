@@ -5,6 +5,11 @@ glass taskbar, and a swipe-up, animated app drawer.
 
 ## Look
 
+![Home screen design mock](docs/design/home-mock.png)
+
+*Design mock, not a device screenshot: it is rendered from the same drawing math
+`AuroraView` uses, with the real mascot asset and the real dock metrics.*
+
 The shell is styled after the AETHERON desktop: void-black ground, violet neon, hairline
 glass panels and a chibi companion in the corner.
 
