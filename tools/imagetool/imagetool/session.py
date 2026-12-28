@@ -4,7 +4,8 @@ import os
 import shutil
 import time
 
-from .container import ImageError, build_sparse, open_image
+from .container import (ImageError, build_dynamic_vhd, build_sparse, build_vdi,
+                        build_vhdx, open_image)
 from .ext4 import Ext4, Ext4Error
 from .iso9660 import IsoError, IsoImage, looks_like_iso
 from . import debloat
@@ -256,10 +257,139 @@ class Session:
         self.note(f"Rewrote {path}")
         return self.state()
 
+    # ---------------------------------------------------------- add / replace
+
+    def _guard(self):
+        if not self.allow_write:
+            raise Ext4Error("read-only session — start the tool with write access")
+        if self.iso is not None:
+            raise Ext4Error("ISO images are read-only")
+        return self.require_fs()
+
+    def add_local_file(self, image_path: str, local_file: str, mode: int = 0o644):
+        fs = self._guard()
+        with open(local_file, "rb") as handle:
+            data = handle.read()
+        if not self.backup_path:
+            self.backup()
+        ino = fs.add_file(image_path, data, mode=mode)
+        self.image.flush()
+        self.note(f"Added {image_path} ({len(data)} bytes)")
+        return ino
+
+    def add_bytes(self, image_path: str, data: bytes, mode: int = 0o644):
+        fs = self._guard()
+        if not self.backup_path:
+            self.backup()
+        ino = fs.add_file(image_path, data, mode=mode)
+        self.image.flush()
+        self.note(f"Added {image_path} ({len(data)} bytes)")
+        return ino
+
+    def replace_with_local_file(self, image_path: str, local_file: str):
+        fs = self._guard()
+        with open(local_file, "rb") as handle:
+            data = handle.read()
+        if not self.backup_path:
+            self.backup()
+        ino = fs.replace_file(image_path, data)
+        self.image.flush()
+        self.note(f"Replaced {image_path} ({len(data)} bytes)")
+        return ino
+
+    def make_dir(self, image_path: str):
+        fs = self._guard()
+        if not self.backup_path:
+            self.backup()
+        ino = fs.mkdir(image_path)
+        self.image.flush()
+        self.note(f"Created folder {image_path}")
+        return ino
+
+    def rename(self, image_path: str, new_name: str):
+        fs = self._guard()
+        if not self.backup_path:
+            self.backup()
+        ino = fs.rename(image_path, new_name)
+        self.image.flush()
+        self.note(f"Renamed {image_path} -> {new_name}")
+        return ino
+
+    def simplify_index(self, image_path: str):
+        fs = self._guard()
+        if not self.backup_path:
+            self.backup()
+        count = fs.make_linear(image_path)
+        self.image.flush()
+        self.note(f"Simplified index of {image_path} ({count} entries)")
+        return count
+
+    def extract(self, image_path: str, local_file: str):
+        fs = self.require_fs()
+        if self.iso is not None:
+            data = self.iso.read_file(image_path)
+        else:
+            ino = fs.resolve(image_path)
+            if ino is None:
+                raise Ext4Error(f"not found: {image_path}")
+            data = fs.read_file(ino)
+        with open(local_file, "wb") as handle:
+            handle.write(data)
+        self.note(f"Extracted {image_path} -> {os.path.basename(local_file)}")
+        return len(data)
+
     def export_sparse(self):
         if not self.path:
             raise ImageError("no image is open")
         target = self.path + ".sparse.img"
         build_sparse(self.path, target)
         self.note(f"Exported {os.path.basename(target)}")
+        return target
+
+    def export(self, fmt: str):
+        """Converts the current image to another container format."""
+        if not self.path:
+            raise ImageError("no image is open")
+        if self.backup_path:
+            self.image.flush()
+        original = self.path
+        tmp = None
+        source = original
+        if not original.lower().endswith((".img", ".raw", ".bin")):
+            # The converters want a flat raw file; unwrap through a temp copy.
+            tmp = original + ".raw.tmp"
+            with open(tmp, "wb") as out:
+                remaining = self.image.size
+                position = 0
+                while remaining > 0:
+                    chunk = self.image.read(position, min(8 * 1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    position += len(chunk)
+                    remaining -= len(chunk)
+            source = tmp
+        try:
+            if fmt == "sparse":
+                target = original + ".sparse.img"
+                build_sparse(source, target)
+            elif fmt == "vhdx":
+                target = original + ".vhdx"
+                build_vhdx(source, target)
+            elif fmt == "vdi":
+                target = original + ".vdi"
+                build_vdi(source, target)
+            elif fmt == "vhd":
+                target = original + ".vhd"
+                build_dynamic_vhd(source, target)
+            elif fmt == "raw":
+                target = original + ".raw.img"
+                if source != target:
+                    shutil.copy2(source, target)
+            else:
+                raise ImageError(f"unknown format: {fmt}")
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.remove(tmp)
+        self.note(f"Exported {os.path.basename(target)} ({fmt})")
         return target

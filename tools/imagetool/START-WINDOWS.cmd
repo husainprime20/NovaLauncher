@@ -1,13 +1,12 @@
 @echo off
-rem Armora Image Tool - double-click launcher for Windows.
-rem Needs Python 3.9+ from python.org (the "py" launcher is installed with it).
+rem Armora Image Tool - native desktop app for Windows.
+rem Needs Python 3.9+ (python.org) and the Qt binding once: py -3 -m pip install PySide6-Essentials
 setlocal
 cd /d "%~dp0"
-echo Starting Armora Image Tool on http://127.0.0.1:7860 ...
-start "" http://127.0.0.1:7860
-py -3 -m imagetool serve --write
+py -3 start_gui.py %*
 if errorlevel 1 (
   echo.
-  echo The tool did not start. Is Python 3 installed? Try:  py -3 --version
+  echo If that failed because PySide6 is missing, run:
+  echo     py -3 -m pip install PySide6-Essentials
   pause
 )

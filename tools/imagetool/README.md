@@ -1,130 +1,148 @@
 # Armora Image Tool
 
-A small, honest replacement for "BSI CUSTOMIZER"-style image editors: point it at an
-Android system image (`.img`, `.vhd`, sparse image or ISO) and browse the real
-filesystem tree, delete bloat, and edit text files such as `build.prop` or `hosts`
-— with the filesystem checksums and free-space counters rebuilt correctly, so the
-image still boots.
+A native desktop app for opening Android/emulator disk images and actually changing
+them: browse the real filesystem, delete bloat, add files, replace files, rename,
+create folders, edit `build.prop`/`hosts`, extract, and convert between container
+formats — with the ext4 metadata (bitmaps, counters, checksums) rebuilt correctly so
+the image still boots.
 
-Everything is Python standard library. No pip install, no Windows drivers, no
-kernel mounts. It runs on Windows, macOS and Linux.
+It is not a web page and it does not need an emulator, a mount, or root. It reads and
+writes the disk file directly.
 
 ```
 tools/imagetool
+├── start_gui.py            desktop app entry point (double-click / .exe)
 ├── imagetool/
-│   ├── container.py   raw / Android sparse / fixed+dynamic VHD / partition slice
-│   ├── ext4.py        ext4 read + write (extents, dirs, checksums, bitmaps)
-│   ├── iso9660.py     read-only ISO9660 + Joliet browser
-│   ├── debloat.py     curated bloat rules with risk levels
-│   ├── session.py     one open image + backups + operation log
-│   ├── server.py      local HTTP API
-│   ├── ui.py          the single-page interface
-│   └── __main__.py    the CLI
-└── tests/selftest.py  builds throwaway images and validates them with e2fsck
+│   ├── qtgui.py            the Qt desktop interface
+│   ├── container.py        raw, Android sparse, VHD, VHDX, VDI, MBR/GPT slicing
+│   ├── ext4.py             ext4 read + write (allocator, extents, dirs, checksums)
+│   ├── iso9660.py          read-only ISO9660/Joliet browsing
+│   ├── debloat.py          curated bloat rules with risk levels
+│   ├── session.py          one open image, automatic backups, operation log
+│   ├── server.py / ui.py   optional browser UI (same core, for phone/tablet)
+│   └── __main__.py         command line tool
+└── tests/                  self-test (e2fsck-verified) + headless GUI smoke test
 ```
 
-## Quick start on Windows (BlueStacks)
+## Getting it on Windows
 
-1. Install Python 3.9 or newer from python.org (tick "Add python.exe to PATH").
-2. **Close BlueStacks completely.** An image that is in use must not be edited.
-3. Double-click `START-WINDOWS.cmd`, or run:
+**Option A — the .exe (no Python).** Every push builds `ArmoraImageTool.exe` in the
+*Image tool → Windows executable* workflow; download it from the run's artifacts (or
+from the release once a `v*` tag is pushed). Double-click it.
 
-   ```bat
-   cd tools\imagetool
-   py -3 -m imagetool serve --write
-   ```
+**Option B — from source.**
 
-4. Your browser opens `http://127.0.0.1:7860`. Paste the image path, for example:
-
-   ```
-   C:\ProgramData\BlueStacks_nxt\Engine\Pie64\Root.vhd
-   C:\ProgramData\BlueStacks_msi5\Engine\Pie64\Root.vhd
-   D:\images\system.img
-   ```
-
-5. Open → browse the tree, tick bloat items, press **Apply**, or select a file to
-   inspect and edit it. The first change writes `Root.vhd.bak-<timestamp>` next to
-   the image; copy that back to undo everything.
-
-The tool shows what it changed in the activity log. `--write` is required for any
-mutation: `py -3 -m imagetool serve` alone gives you a read-only browser.
-
-## Command line
-
-```bat
-py -3 -m imagetool info    Root.vhd            :: geometry, free space, features
-py -3 -m imagetool ls      Root.vhd /system/app
-py -3 -m imagetool cat     Root.vhd /system/build.prop
-py -3 -m imagetool scan    Root.vhd --category google
-py -3 -m imagetool debloat Root.vhd --dry-run  :: show what would go
-py -3 -m imagetool debloat Root.vhd --apply --risk safe
-py -3 -m imagetool rm      Root.vhd /system/app/Chrome /product/app/YouTube
-py -3 -m imagetool write   Root.vhd /system/etc/hosts --content hosts.txt
-py -3 -m imagetool convert Root.vhd system.sparse.img --format sparse
-py -3 -m imagetool serve   Root.vhd --write --port 7860
+```
+py -3 -m pip install PySide6-Essentials
+cd tools\imagetool
+py -3 start_gui.py
 ```
 
-`debloat` defaults to `--dry-run`; nothing is removed until you pass `--apply`.
+or double-click `START-WINDOWS.cmd`. The command line tool needs no extra packages at
+all: `py -3 -m imagetool --help`.
 
-## What it can do
+## What the app does
 
-* **Browse** any ext4 image like a file manager: folders, sizes, files, breadcrumbs.
-* **Debloat** with a rule list split into *telemetry / Google / AOSP / core*. Every
-  candidate carries a risk level (`safe`, `caution`, `risky`) and a one-line reason,
-  and the core-system entries are never applied without an explicit confirmation.
-* **Rewrite text files in place** — `build.prop`, `hosts`, scripts, `.xml` configs.
-  The new content must fit the blocks the file already owns; that is what keeps the
-  filesystem valid without any allocator work.
-* **Delete files and whole directory trees**, recursively, with inode/block bitmaps,
-  group counters, superblock counters, directory link counts and all metadata
-  checksums updated.
-* **Backups** are written next to the image before the first modification, and every
-  action is logged in the UI.
-* **ISO9660/Joliet** images open read-only for browsing and extraction.
-* Container handling covers **raw `.img`**, **Android sparse `.img`**
-  (`simg2img` output), **fixed and dynamic VHD**, and plain disk images where the
-  ext4 partition sits at an offset (MBR or GPT table is found automatically).
+| Operation | How |
+|---|---|
+| Open | Toolbar **Open image…** — `.vhd`, `.vhdx`, `.vdi`, `.img` (raw or Android sparse), `.iso`, or a full disk image with an MBR/GPT table |
+| Browse | Folder tree on the left, file table in the middle, preview on the right |
+| Delete | Select rows → **Delete** (folders are recursive) |
+| Add file | Select a folder → **Add file…** → pick a file on your PC |
+| New folder | **New folder…** |
+| Replace | Select a file → **Replace file…** (grows the file if needed) |
+| Rename | **Rename…** or F2 |
+| Edit text | `build.prop`, `hosts`, `.xml`, scripts: type in the preview and **Save in place** |
+| Extract | **Extract…** writes the file to your PC |
+| Debloat | **Debloat…** — grouped checklist with risk levels and reasons; apply in one go |
+| Simplify index | Turns a hash-indexed folder into a plain one so files can be added there |
+| Convert | **Export / convert…** → raw, sparse, VHD, VHDX or VDI |
+| Search | **Search everywhere…** matches any path on the image |
+| Backup | **Backup** — or just let the first change do it automatically |
 
-## What it deliberately does not do
+Every change is logged in the Activity panel, and a `*.bak-<timestamp>` copy of the
+image is written before the first modification.
 
-Being straight with you about the boundaries, because a tool that lies about this
-produces images that do not boot:
+## Command line (same engine)
 
-* **Only ext4.** Android `system.img` files are ext4 in the vast majority of builds,
-  but older/odd ones are `erofs`, `f2fs`, `cramfs` or a raw `yaffs`. Those are
-  detected and refused with a message instead of being damaged. BlueStacks `Root.vhd`
-  is ext4.
+```
+py -3 -m imagetool info     Root.vhd
+py -3 -m imagetool ls       Root.vhd /system/app
+py -3 -m imagetool scan     Root.vhd
+py -3 -m imagetool debloat  Root.vhd --apply --risk safe
+py -3 -m imagetool add      Root.vhd /system/etc/my.conf my.conf
+py -3 -m imagetool replace  Root.vhd /system/build.prop build.prop
+py -3 -m imagetool mkdir    Root.vhd /system/etc/init.d
+py -3 -m imagetool mv       Root.vhd /system/app/Chrome ChromeOld
+py -3 -m imagetool extract  Root.vhd /system/build.prop build.prop
+py -3 -m imagetool simplify Root.vhd /system/app
+py -3 -m imagetool convert  Root.vhd system.vhdx --format vhdx
+py -3 -m imagetool gui      Root.vhd
+```
+
+## Formats
+
+| Container | Read | Write | Notes |
+|---|---|---|---|
+| raw `.img` / `.bin` / `.raw` | ✅ | ✅ | the plain case |
+| Android sparse `.img` | ✅ | ✅ | writes update existing chunks only |
+| VHD fixed (type 2) | ✅ | ✅ | |
+| VHD dynamic (type 3) | ✅ | ✅ | BlueStacks `Root.vhd` |
+| VHDX (dynamic) | ✅ | ✅ | new payload blocks are allocated on demand |
+| VHDX differencing / with log replay | ✗ | ✗ | refused with a `qemu-img` conversion hint |
+| VDI (VirtualBox / BlueStacks 4) | ✅ | ✅ | fixed and dynamic |
+| MBR / GPT disk images | ✅ | ✅ | the ext4 partition inside is found automatically |
+| ISO9660 / Joliet `.iso` | ✅ | read-only | browse + extract |
+| erofs, f2fs, cramfs, QCOW2, `.bstk` bundles | ✗ | ✗ | see below |
+
+`.bstk` is a BlueStacks app bundle, not a disk image — the BlueStacks disks that this
+tool edits are `Root.vhd` / `Data.vhd` (newer builds) or `.vdi` (older builds).
+
+## Where the emulator keeps its disk
+
+```
+C:\ProgramData\BlueStacks_nxt\Engine\Pie64\Root.vhd
+C:\ProgramData\BlueStacks_msi5\Engine\Pie64\Root.vhd
+C:\ProgramData\BlueStacks\Engine\Root.vdi          (BlueStacks 4)
+```
+
+**Close BlueStacks completely before editing.** An image that is in use must not be
+changed behind the guest's back.
+
+## Limits, stated plainly
+
+* **ext4 only.** That covers Android `system.img`, BlueStacks and most emulator disks.
+  erofs/f2fs/cramfs images are detected and refused rather than damaged.
 * **No APK repacking.** Deleting `.apk` files and editing text is supported; changing
-  what is *inside* an APK is a different tool.
-* **In-place edits only.** Growing a file needs block allocation; the tool says so
-  and refuses instead of corrupting the volume. Shrinking is fine.
-* **No partition-table surgery.** It edits filesystems inside partitions, it does not
+  what is inside an APK is another tool.
+* **Adding into a hash-indexed folder** needs the folder rebuilt as a simple directory
+  first. The app notices this and offers **Simplify folder index**, which keeps every
+  entry (verified against e2fsck) and drops only the index.
+* **Growing a file** allocates fresh blocks; **editing in place** is limited to the
+  blocks the file already owns.
+* **No partition-table surgery** — it edits filesystems inside partitions, it does not
   move or resize partitions.
-* **VHDX is not supported.** Convert first:
-  `qemu-img convert -f vhdx -O vpc in.vhdx out.vhd`.
-* **Close the emulator first.** Editing a mounted image gives the guest a stale view
-  of a filesystem it thinks it owns. The tool cannot detect that from the outside.
-* **The journal is not rewritten.** Images that were shut down cleanly (which is what
-  a stopped BlueStacks leaves behind) have an empty journal, so this is safe. If you
-  pulled an image from a running device, run a read-only `e2fsck -fn` on it first.
+* **The journal is not rewritten.** Safe for images that were shut down cleanly (a
+  stopped BlueStacks). For an image pulled from a running device, check it read-only
+  with `e2fsck -fn` first.
 
-## Verifying it
+## Verification
 
 ```bash
 cd tools/imagetool
-python3 tests/selftest.py
+python3 tests/selftest.py        # 27 checks, each write validated with e2fsck -fn
+python3 tests/gui_smoke.py       # headless Qt: opens an image, walks the tree, screenshots
 ```
 
-The self-test builds a 128 MiB ext4 image, creates and deletes directories, rewrites
-a file, and then runs `e2fsck -fn` — the check fails if e2fsck reports anything at
-all. It also round-trips a sparse image, a dynamic VHD, an MBR-partitioned disk and
-an ISO9660 image. CI runs the same test on every push that touches the tool.
+The self-test builds real ext4 images, applies every operation (add, mkdir, replace,
+rename, delete, debloat, linearise a 400-entry hash-indexed folder), then runs
+`e2fsck -fn` and fails on *any* output. It also round-trips sparse, VHD, VHDX, VDI,
+MBR-partitioned and ISO images. CI runs it on Python 3.10 and 3.12, runs the GUI
+headlessly on Linux, and builds the Windows executable on every push.
 
 ## Safety checklist
 
-1. Copy `Root.vhd` somewhere safe before the first session.
-2. Keep BlueStacks closed while editing.
-3. Make one change, boot, confirm — then make the next.
-4. If BlueStacks refuses to start, restore the `.bak-<timestamp>` file.
-
-That last step is the whole reason the backup is automatic.
+1. Copy `Root.vhd` somewhere safe before the first session (the app also does this).
+2. Keep the emulator closed while editing.
+3. Change one thing, boot, confirm — then the next.
+4. If the emulator refuses to start, restore the `.bak-<timestamp>` file.

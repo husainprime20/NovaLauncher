@@ -359,6 +359,10 @@ def detect(path: str) -> str:
             return "sparse"
         if head[:8] == VHDX_COOKIE:
             return "vhdx"
+        if head[:4] == b"\x7f\x10\xda\xbe":
+            return "vdi"
+        if head[:4] == b"QFI\xfb":
+            return "qcow2"
         handle.seek(0, os.SEEK_END)
         size = handle.tell()
         if size >= 512:
@@ -373,12 +377,23 @@ def open_image(path: str, writable: bool = False, offset=None, partition: bool =
     kind = detect(path)
     if kind == "sparse":
         image = SparseImage(path, writable)
+    elif kind == "vdi":
+        from .vdi import VdiImage
+        image = VdiImage(path, writable)
+    elif kind == "vhdx":
+        from .vhdx import VhdxImage
+        try:
+            image = VhdxImage(path, writable)
+        except Exception as exc:
+            raise ImageError(
+                f"cannot open this VHDX ({exc}). Differencing and log-replay VHDX files "
+                "are not supported; convert with: qemu-img convert -f vhdx -O vpc in.vhdx out.vhd")
+    elif kind == "qcow2":
+        raise ImageError(
+            "QCOW2 is not supported (its refcount tables need a full block layer). "
+            "Convert it first: qemu-img convert -f qcow2 -O vpc in.qcow2 out.vhd")
     elif kind == "vhd":
         image = VhdImage(path, writable)
-    elif kind == "vhdx":
-        raise ImageError(
-            "VHDX is not supported — convert it first: qemu-img convert -f vhdx -O vpc in.vhdx out.vhd"
-        )
     else:
         image = RawImage(path, writable)
 
@@ -489,3 +504,143 @@ def _vhd_footer(size: int, block_size: int, entries: int, table_offset: int) -> 
     checksum = (~sum(footer)) & 0xFFFFFFFF
     struct.pack_into(">I", footer, 64, checksum)
     return bytes(footer)
+
+
+# ------------------------------------------------------------- extra writers
+
+
+def build_vdi(source: str, target: str, block_size: int = 1024 * 1024) -> None:
+    """Wraps a raw image as a VirtualBox VDI (dynamic)."""
+    from .vdi import VDI_MAGIC
+
+    size = os.path.getsize(source)
+    blocks = (size + block_size - 1) // block_size
+    bat_bytes = ((blocks * 4 + 511) // 512) * 512
+    data_offset = 512 + bat_bytes
+
+    header = bytearray(512)
+    struct.pack_into("<I", header, 0x00, VDI_MAGIC)
+    struct.pack_into("<I", header, 0x04, 0x00010001)
+    struct.pack_into("<I", header, 0x08, 0x190)
+    struct.pack_into("<I", header, 0x0C, 1)                 # dynamic
+    struct.pack_into("<I", header, 0x10, 0)
+    header[0x14:0x14 + 32] = b"Armora Image Tool".ljust(32, b"\0")
+    struct.pack_into("<I", header, 0x24, 512)               # BAT offset
+    struct.pack_into("<I", header, 0x28, data_offset)       # data offset
+    struct.pack_into("<I", header, 0x2C, 0)                 # cylinders
+    struct.pack_into("<I", header, 0x30, 0)                 # heads
+    struct.pack_into("<I", header, 0x34, 0)                 # sectors
+    struct.pack_into("<I", header, 0x38, 512)               # sector size
+    struct.pack_into("<Q", header, 0x40, size)
+    struct.pack_into("<I", header, 0x48, block_size)
+    struct.pack_into("<I", header, 0x4C, 0)                 # extra per block
+    struct.pack_into("<I", header, 0x50, blocks)
+    struct.pack_into("<I", header, 0x54, blocks)
+
+    bat = []
+    with open(source, "rb") as src, open(target, "wb") as dst:
+        dst.write(bytes(header))
+        dst.write(b"\0" * bat_bytes)
+        dst.seek(data_offset)
+        cursor = data_offset
+        for _index in range(blocks):
+            chunk = src.read(block_size).ljust(block_size, b"\0")
+            dst.write(chunk)
+            bat.append(cursor // 512)
+            cursor += block_size
+        dst.seek(512)
+        dst.write(struct.pack("<" + "I" * blocks, *bat))
+
+
+def build_vhdx(source: str, target: str, block_size: int = 2 * 1024 * 1024) -> None:
+    """Wraps a raw image as a dynamic VHDX."""
+    from .vhdx import (BAT_GUID, FILE_PARAMS_GUID, LOGICAL_SECTOR_GUID, METADATA_GUID,
+                       PAGE83_GUID, PHYSICAL_SECTOR_GUID, VIRTUAL_SIZE_GUID)
+
+    size = os.path.getsize(source)
+    blocks = (size + block_size - 1) // block_size
+    header_size = 4096
+    region_size = 64 * 1024
+    meta_offset = 1024 * 1024
+    meta_size = 1024 * 1024
+    bat_offset = 2 * 1024 * 1024
+    bat_size = max(1024 * 1024, ((blocks * 8 + 1024 * 1024 - 1) // (1024 * 1024)) * 1024 * 1024)
+    log_offset = bat_offset + bat_size
+    payload_offset = log_offset + 1024 * 1024
+
+    def checksum(buffer: bytearray, offset: int) -> int:
+        from .crc32c import crc32c
+        work = bytearray(buffer)
+        struct.pack_into("<I", work, offset, 0)
+        return crc32c(0xFFFFFFFF, bytes(work))
+
+    with open(source, "rb") as src, open(target, "wb") as dst:
+        dst.truncate(payload_offset)
+        # creator area
+        dst.seek(0)
+        dst.write(b"vhdxfile")
+        dst.write(b"armora image tool".ljust(512, b"\0"))
+
+        # two headers
+        for index, sequence in ((0, 1), (1, 0)):
+            header = bytearray(header_size)
+            header[0:4] = b"head"
+            struct.pack_into("<Q", header, 8, sequence)
+            header[16:32] = b"armora-filewr-01"    # 16 bytes: file-write GUID
+            header[32:48] = b"armora-datawr-01"    # 16 bytes: data-write GUID
+            struct.pack_into("<H", header, 64, 0)
+            struct.pack_into("<H", header, 66, 1)
+            struct.pack_into("<I", header, 68, 1024 * 1024)
+            struct.pack_into("<Q", header, 72, log_offset)
+            struct.pack_into("<I", header, 4, checksum(header, 4))
+            dst.seek(64 * 1024 + index * 64 * 1024)
+            dst.write(bytes(header))
+
+        # two region tables
+        table = bytearray(region_size)
+        table[0:4] = b"regi"
+        struct.pack_into("<I", table, 8, 2)
+        struct.pack_into("<I", table, 12, 0)
+        for slot, (guid, offset, length, required) in enumerate((
+                (BAT_GUID, bat_offset, bat_size, 0),
+                (METADATA_GUID, meta_offset, meta_size, 1))):
+            base = 16 + slot * 32
+            table[base:base + 16] = guid
+            struct.pack_into("<QII", table, base + 16, offset // (1024 * 1024),
+                             length // (1024 * 1024), required)
+        struct.pack_into("<I", table, 4, checksum(table, 4))
+        for index in range(2):
+            dst.seek(192 * 1024 + index * 64 * 1024)
+            dst.write(bytes(table))
+
+        # metadata region
+        meta = bytearray(meta_size)
+        meta[0:8] = b"metadata"
+        struct.pack_into("<H", meta, 8, 0)
+        struct.pack_into("<H", meta, 10, 5)
+        items = [
+            (FILE_PARAMS_GUID, 64 * 1024, struct.pack("<II", block_size, 1)),
+            (VIRTUAL_SIZE_GUID, 64 * 1024 + 8, struct.pack("<Q", size)),
+            (PAGE83_GUID, 64 * 1024 + 16, b"armora-disk-img0"),
+            (LOGICAL_SECTOR_GUID, 64 * 1024 + 32, struct.pack("<I", 512)),
+            (PHYSICAL_SECTOR_GUID, 64 * 1024 + 36, struct.pack("<I", 4096)),
+        ]
+        for index, (guid, offset, payload) in enumerate(items):
+            base = 32 + index * 32
+            meta[base:base + 16] = guid
+            struct.pack_into("<III", meta, base + 16, offset, len(payload), 0x02 | 0x10)
+            meta[offset:offset + len(payload)] = payload
+        dst.seek(meta_offset)
+        dst.write(bytes(meta))
+
+        # BAT + payload
+        cursor = payload_offset
+        entries = []
+        for _index in range(blocks):
+            chunk = src.read(block_size).ljust(block_size, b"\0")
+            dst.seek(cursor)
+            dst.write(chunk)
+            entries.append(((cursor // (1024 * 1024)) << 20) | 6)
+            cursor += block_size
+        dst.seek(bat_offset)
+        dst.write(struct.pack("<" + "Q" * len(entries), *entries))

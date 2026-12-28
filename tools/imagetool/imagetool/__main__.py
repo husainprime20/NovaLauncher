@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from .container import build_dynamic_vhd, build_sparse, open_image
+from .container import build_dynamic_vhd, build_sparse, build_vdi, build_vhdx, open_image
 from .ext4 import Ext4
 from .session import Session
 
@@ -116,9 +116,78 @@ def cmd_convert(args):
         build_sparse(args.image, args.out)
     elif args.format == "vhd":
         build_dynamic_vhd(args.image, args.out)
+    elif args.format == "vhdx":
+        build_vhdx(args.image, args.out)
+    elif args.format == "vdi":
+        build_vdi(args.image, args.out)
+    elif args.format == "raw":
+        with open(args.image, "rb") as src, open(args.out, "wb") as dst:
+            while True:
+                chunk = src.read(8 * 1024 * 1024)
+                if not chunk:
+                    break
+                dst.write(chunk)
     else:
-        raise SystemExit("format must be sparse or vhd")
+        raise SystemExit("format must be one of: raw, sparse, vhd, vhdx, vdi")
     print("wrote", args.out, human(os.path.getsize(args.out)))
+
+
+def cmd_add(args):
+    session = Session()
+    session.open(args.image, writable=True)
+    data = open(args.local, "rb").read()
+    ino = session.add_bytes(args.path, data, mode=int(args.mode, 8))
+    print(f"added {args.path} -> inode {ino} ({human(len(data))}), backup {session.backup_path}")
+    session.close()
+
+
+def cmd_replace(args):
+    session = Session()
+    session.open(args.image, writable=True)
+    ino = session.replace_with_local_file(args.path, args.local)
+    print(f"replaced {args.path} -> inode {ino}, backup {session.backup_path}")
+    session.close()
+
+
+def cmd_mkdir(args):
+    session = Session()
+    session.open(args.image, writable=True)
+    ino = session.make_dir(args.path)
+    print(f"created {args.path} -> inode {ino}")
+    session.close()
+
+
+def cmd_rename(args):
+    session = Session()
+    session.open(args.image, writable=True)
+    session.rename(args.path, args.new_name)
+    print(f"renamed {args.path} -> {args.new_name}")
+    session.close()
+
+
+def cmd_simplify(args):
+    session = Session()
+    session.open(args.image, writable=True)
+    count = session.simplify_index(args.path)
+    print(f"{args.path}: {count} entries rebuilt as a linear directory")
+    session.close()
+
+
+def cmd_extract(args):
+    session = Session()
+    session.open(args.image, writable=False)
+    size = session.extract(args.path, args.out)
+    print(f"wrote {args.out} ({human(size)})")
+    session.close()
+
+
+def cmd_gui(args):
+    try:
+        from .qtgui import main as gui_main
+    except ModuleNotFoundError:
+        raise SystemExit(
+            "The desktop interface needs PySide6:\n  python -m pip install PySide6-Essentials")
+    raise SystemExit(gui_main([sys.argv[0]] + ([args.image] if args.image else [])))
 
 
 def cmd_serve(args):
@@ -172,10 +241,50 @@ def main(argv=None):
     p.add_argument("--content", help="file whose bytes are written")
     p.set_defaults(func=cmd_write)
 
-    p = sub.add_parser("convert", help="wrap a raw image as sparse or VHD")
+    p = sub.add_parser("gui", help="open the desktop interface")
+    p.add_argument("image", nargs="?")
+    p.set_defaults(func=cmd_gui)
+
+    p = sub.add_parser("add", help="add a file from this computer into the image")
+    p.add_argument("image")
+    p.add_argument("path")
+    p.add_argument("local")
+    p.add_argument("--mode", default="644")
+    p.set_defaults(func=cmd_add)
+
+    p = sub.add_parser("replace", help="replace a file with one from this computer")
+    p.add_argument("image")
+    p.add_argument("path")
+    p.add_argument("local")
+    p.set_defaults(func=cmd_replace)
+
+    p = sub.add_parser("mkdir", help="create a directory inside the image")
+    p.add_argument("image")
+    p.add_argument("path")
+    p.set_defaults(func=cmd_mkdir)
+
+    p = sub.add_parser("mv", help="rename an entry inside the image")
+    p.add_argument("image")
+    p.add_argument("path")
+    p.add_argument("new_name")
+    p.set_defaults(func=cmd_rename)
+
+    p = sub.add_parser("simplify", help="drop a hash index so files can be added there")
+    p.add_argument("image")
+    p.add_argument("path")
+    p.set_defaults(func=cmd_simplify)
+
+    p = sub.add_parser("extract", help="copy a file out of the image")
+    p.add_argument("image")
+    p.add_argument("path")
+    p.add_argument("out")
+    p.set_defaults(func=cmd_extract)
+
+    p = sub.add_parser("convert", help="wrap an image as raw, sparse, VHD, VHDX or VDI")
     p.add_argument("image")
     p.add_argument("out")
-    p.add_argument("--format", default="sparse", choices=["sparse", "vhd"])
+    p.add_argument("--format", default="sparse",
+                   choices=["raw", "sparse", "vhd", "vhdx", "vdi"])
     p.set_defaults(func=cmd_convert)
 
     p = sub.add_parser("serve", help="run the browser UI")

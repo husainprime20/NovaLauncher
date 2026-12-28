@@ -15,7 +15,8 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from imagetool.container import build_dynamic_vhd, build_sparse, open_image  # noqa: E402
+from imagetool.container import (build_dynamic_vhd, build_sparse, build_vdi,  # noqa: E402
+                                 build_vhdx, open_image)
 from imagetool.ext4 import Ext4  # noqa: E402
 from imagetool.iso9660 import IsoImage  # noqa: E402
 from imagetool import debloat  # noqa: E402
@@ -118,6 +119,106 @@ def test_ext4(root):
         check("deleted directory is gone", left == [], str(left))
         hosts = fs.read_file(fs.resolve("/system/etc/hosts"))
         check("in-place rewrite", hosts.startswith(b"127.0.0.1 localhost"))
+
+
+def test_write_ops(root):
+    """Add / mkdir / replace / rename / simplify must leave a valid filesystem."""
+    print("ext4 write operations")
+    image, e2fsck = build_ext4_fixture(root)
+    if image is None:
+        return
+    with open_image(image, writable=True) as handle:
+        fs = Ext4(handle, writable=True)
+        ino = fs.add_file("/system/etc/added.txt", b"added by the self test\n" * 20)
+        check("add file", ino > 0)
+        fs.mkdir("/system/app/NewFolder")
+        fs.add_file("/system/app/NewFolder/inner.bin", b"B" * 7000)
+        fs.replace_file("/system/etc/hosts", b"127.0.0.1 localhost\n" * 60)
+        fs.rename("/system/etc/added.txt", "renamed.txt")
+        fs.delete("/product/app")
+        handle.flush()
+    clean, output = fsck_clean(e2fsck, image)
+    check("e2fsck clean after add/mkdir/replace/rename/delete", clean,
+          output.strip().splitlines()[-1] if output else "")
+    with open_image(image) as handle:
+        fs = Ext4(handle)
+        names = [e["name"] for e in fs.list_dir(fs.resolve("/system/etc"))]
+        check("renamed file present", "renamed.txt" in names, str(names))
+        check("new folder populated",
+              [e["name"] for e in fs.list_dir(fs.resolve("/system/app/NewFolder"))] == ["inner.bin"])
+        check("grown file size", fs.stat("/system/etc/hosts")["size"] == 20 * 60)
+
+
+def test_indexed_directories(root):
+    """A real htree directory must read, linearise and accept new entries."""
+    print("indexed (htree) directories")
+    mkfs, e2fsck = find_tool("mkfs.ext4"), find_tool("e2fsck")
+    if not (mkfs and e2fsck):
+        skip("htree", "e2fsprogs not installed")
+        return
+    source = os.path.join(root, "tree")
+    os.makedirs(os.path.join(source, "system", "app", "Big"), exist_ok=True)
+    for index in range(400):
+        with open(os.path.join(source, "system", "app", "Big", f"file{index}.apk"), "w") as handle:
+            handle.write("x")
+    image = os.path.join(root, "htree.img")
+    with open(image, "wb") as handle:
+        handle.truncate(192 * 1024 * 1024)
+    subprocess.run([mkfs, "-q", "-b", "4096", "-I", "256", "-O",
+                    "extent,flex_bg,dir_index,sparse_super,metadata_csum,64bit", "-d", source, image],
+                   check=True, capture_output=True)
+    subprocess.run([e2fsck, "-fyD", image], capture_output=True)  # builds the htree index
+    with open_image(image, writable=True) as handle:
+        fs = Ext4(handle, writable=True)
+        base = "/system/app/Big"
+        count = len(fs.list_dir(fs.resolve(base)))
+        check("htree directory lists every entry", count == 400, str(count))
+        fs.delete(base + "/file7.apk")
+        rebuilt = fs.make_linear(base)
+        check("linearise keeps entries", rebuilt == 401, str(rebuilt))
+        fs.add_file(base + "/added.txt", b"hello\n")
+        fs.mkdir(base + "/NewDir")
+        fs.delete(base + "/file9.apk")
+        handle.flush()
+    clean, output = fsck_clean(e2fsck, image)
+    check("e2fsck clean after htree edits", clean, output.strip().splitlines()[-1] if output else "")
+
+
+def test_extra_containers(root):
+    print("VDI / VHDX containers")
+    mkfs = find_tool("mkfs.ext4")
+    if not mkfs:
+        skip("vdi/vhdx", "e2fsprogs not installed")
+        return
+    raw = os.path.join(root, "plain2.img")
+    with open(raw, "wb") as handle:
+        handle.truncate(64 * 1024 * 1024)
+    subprocess.run([mkfs, "-q", "-b", "4096", "-I", "256", "-O",
+                    "extent,flex_bg,dir_index,sparse_super,metadata_csum,64bit", raw],
+                   check=True, capture_output=True)
+
+    vdi = os.path.join(root, "plain.vdi")
+    build_vdi(raw, vdi)
+    with open_image(vdi, writable=True) as handle:
+        check("vdi detected", handle.kind == "vdi", handle.kind)
+        fs = Ext4(handle, writable=True)
+        fs.delete("/lost+found") if False else None
+        fs.add_file("/hello.txt", b"vdi works\n")
+        handle.flush()
+    with open_image(vdi) as handle:
+        fs = Ext4(handle)
+        check("vdi write persisted", fs.read_file(fs.resolve("/hello.txt")) == b"vdi works\n")
+
+    vhdx = os.path.join(root, "plain.vhdx")
+    build_vhdx(raw, vhdx, block_size=1024 * 1024)
+    with open_image(vhdx, writable=True) as handle:
+        check("vhdx detected", handle.kind == "vhdx", handle.kind)
+        fs = Ext4(handle, writable=True)
+        fs.add_file("/hello.txt", b"vhdx works\n")
+        handle.flush()
+    with open_image(vhdx) as handle:
+        fs = Ext4(handle)
+        check("vhdx write persisted", fs.read_file(fs.resolve("/hello.txt")) == b"vhdx works\n")
 
 
 def test_containers(root):
@@ -241,7 +342,10 @@ def main():
     temp = tempfile.mkdtemp(prefix="imagetool-selftest-")
     try:
         test_ext4(temp)
+        test_write_ops(temp)
+        test_indexed_directories(temp)
         test_containers(temp)
+        test_extra_containers(temp)
         test_iso(temp)
         test_cli(temp)
     finally:

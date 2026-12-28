@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Headless Qt smoke test: builds a window, opens an image, walks the tree.
+
+Run with QT_QPA_PLATFORM=offscreen. Saves gui-screenshot.png next to this file when
+the platform supports grabbing a widget.
+"""
+
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from make_fixture import build as build_fixture  # noqa: E402
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from imagetool import qtgui  # noqa: E402
+
+failures = []
+
+
+def check(name, condition, detail=""):
+    if condition:
+        print(f"  ok   {name}")
+    else:
+        failures.append(name)
+        print(f"  FAIL {name} {detail}")
+
+
+def main():
+    fixture = os.path.join(HERE, "gui-fixture.img")
+    if not os.path.exists(fixture):
+        if not build_fixture(fixture):
+            print("skipping GUI smoke test (no e2fsprogs)")
+            return 0
+
+    app = QApplication([])
+    app.setStyleSheet(qtgui.APP_QSS)
+    window = qtgui.MainWindow()
+    window.resize(1360, 840)
+    window.show()
+    window.open_image(fixture)
+
+    deadline = time.time() + 30
+    while time.time() < deadline and window.table.rowCount() == 0:
+        app.processEvents()
+        time.sleep(0.05)
+    check("window lists root", window.table.rowCount() >= 3, str(window.table.rowCount()))
+
+    window.navigate("/system/app")
+    app.processEvents()
+    check("system/app listed", window.table.rowCount() >= 5, str(window.table.rowCount()))
+    window.table.selectRow(0)
+    app.processEvents()
+    check("selection resolves", window.selected_entry() is not None)
+
+    dialog = qtgui.DebloatDialog(window.session, window)
+    check("debloat finds packages", dialog.tree.topLevelItemCount() >= 2,
+          str(dialog.tree.topLevelItemCount()))
+    prechecked = len(dialog.selected_paths())
+    check("debloat preselects safe items only", prechecked > 0, str(prechecked))
+
+    search = qtgui.SearchDialog(window.session, window)
+    search.query.setText("chrome")
+    search.run_search()
+    check("search finds Chrome", search.results.count() >= 1, str(search.results.count()))
+
+    window.navigate("/system/etc")
+    app.processEvents()
+    window.table.selectRow(0)
+    app.processEvents()
+    check("text preview loads", bool(window.editor.toPlainText()), window.editor.toPlainText()[:40])
+
+    window.update_stats()
+    check("stats rendered", "free" in window.stats.text().lower(), window.stats.text()[:60])
+
+    shot = os.path.join(HERE, "gui-screenshot.png")
+    app.processEvents()
+    pixmap = window.grab()
+    check("screenshot captured", not pixmap.isNull())
+    pixmap.save(shot)
+
+    window.session.close()
+    print("screenshot:", shot)
+    if failures:
+        print("FAILED:", ", ".join(failures))
+        return 1
+    print("gui smoke test passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

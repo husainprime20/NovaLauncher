@@ -1,4 +1,4 @@
-name: Image tool self-test
+name: Image tool
 
 on:
   push:
@@ -13,32 +13,98 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   selftest:
     name: Self-test (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         python: ['3.10', '3.12']
     steps:
       - uses: actions/checkout@v5
-
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-
-      # The self-test builds real ext4 images and validates its writes with e2fsck.
       - name: Install e2fsprogs
         run: sudo apt-get update && sudo apt-get install -y e2fsprogs
-
       - name: Run self-test
         working-directory: tools/imagetool
         run: python3 tests/selftest.py
-
       - name: CLI smoke test
         working-directory: tools/imagetool
         run: python3 -m imagetool --help
+
+  desktop:
+    name: Desktop UI (headless Qt)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Qt runtime + e2fsprogs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1
+      - name: Install PySide6
+        run: python3 -m pip install --quiet PySide6-Essentials
+      - name: Headless GUI smoke test
+        working-directory: tools/imagetool
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python3 tests/gui_smoke.py
+      - name: Upload screenshot
+        uses: actions/upload-artifact@v5
+        with:
+          name: desktop-screenshot
+          path: tools/imagetool/tests/gui-screenshot.png
+          if-no-files-found: warn
+
+  windows-exe:
+    name: Windows executable
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install PySide6-Essentials pyinstaller
+      - name: Build ArmoraImageTool.exe
+        working-directory: tools/imagetool
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed
+          --name ArmoraImageTool
+          --paths .
+          --collect-submodules imagetool
+          start_gui.py
+      - name: Smoke test the executable
+        working-directory: tools/imagetool
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/ArmoraImageTool.exe)) { throw "exe missing" }
+          $size = (Get-Item dist/ArmoraImageTool.exe).Length
+          Write-Host "exe size: $size bytes"
+          if ($size -lt 20000000) { throw "exe looks too small: $size" }
+      - name: Upload executable
+        uses: actions/upload-artifact@v5
+        with:
+          name: ArmoraImageTool-windows
+          path: tools/imagetool/dist/ArmoraImageTool.exe
+          if-no-files-found: error
+          retention-days: 90
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$env:GITHUB_REF_NAME" tools/imagetool/dist/ArmoraImageTool.exe --clobber

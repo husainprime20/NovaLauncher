@@ -678,3 +678,420 @@ class Ext4:
                 if entry["type"] == "dir":
                     queue.append((child, entry["ino"]))
         return out
+
+    # ------------------------------------------------------- allocation (add)
+
+    def _group_of_block(self, block: int) -> int:
+        return (block - self.first_data_block) // self.blocks_per_group
+
+    def _bit_of_block(self, block: int) -> int:
+        return (block - self.first_data_block) % self.blocks_per_group
+
+    def allocate_blocks(self, count: int) -> list:
+        """Reserves `count` blocks and returns them in allocation order."""
+        if count <= 0:
+            return []
+        got = []
+        for group in range(self.groups):
+            if len(got) >= count:
+                break
+            bitmap = bytearray(self.read_block(self.block_bitmap_block(group)))
+            bits = min(self.blocks_per_group,
+                       max(0, self.blocks_count - self.first_data_block
+                           - group * self.blocks_per_group))
+            taken = 0
+            run_start = None
+            for bit in range(bits + 1):
+                free = bit < bits and not (bitmap[bit // 8] >> (bit % 8)) & 1
+                if free:
+                    if run_start is None:
+                        run_start = bit
+                    self._set_bit(bitmap, bit, 1)
+                    got.append(self.first_data_block + group * self.blocks_per_group + bit)
+                    taken += 1
+                    if len(got) >= count:
+                        break
+                else:
+                    run_start = None
+            if taken:
+                self._write_block_bitmap(group, bitmap)
+                self._adjust_group_counts(group, free_blocks_delta=-taken)
+        if len(got) < count:
+            raise Ext4Error(f"not enough free space (wanted {count} blocks, got {len(got)})")
+        return got
+
+    def _recompute_itable_unused(self, group, bitmap):
+        if self.desc_size < 32:
+            return
+        trailing = 0
+        for bit in range(min(self.inodes_per_group,
+                             max(0, (self.inodes_count - group * self.inodes_per_group))) - 1, -1, -1):
+            if bitmap[bit // 8] >> (bit % 8) & 1:
+                break
+            trailing += 1
+        desc = self.group_desc(group)
+        struct.pack_into("<H", desc, 0x1C, trailing & 0xFFFF)
+        if self.desc_size >= 64:
+            struct.pack_into("<H", desc, 0x32, (trailing >> 16) & 0xFFFF)
+        self._write_desc(group, desc)
+
+    def alloc_inode(self) -> int:
+        first = max(self.first_ino, 12)
+        for group in range(self.groups):
+            bitmap = bytearray(self.read_block(self.inode_bitmap_block(group)))
+            for index in range(self.inodes_per_group):
+                ino = group * self.inodes_per_group + index + 1
+                if ino < first or ino > self.inodes_count:
+                    continue
+                if bitmap[index // 8] >> (index % 8) & 1:
+                    continue
+                self._set_bit(bitmap, index, 1)
+                self._write_inode_bitmap(group, bitmap)
+                self._adjust_group_counts(group, free_inodes_delta=-1)
+                self._recompute_itable_unused(group, bitmap)
+                return ino
+        raise Ext4Error("no free inodes left on this image")
+
+    # ----------------------------------------------------------- extent trees
+
+    @staticmethod
+    def _merge_segments(segments):
+        out = []
+        for logical, length, physical in sorted(segments):
+            if out and out[-1][0] + out[-1][1] == logical and out[-1][2] + out[-1][1] == physical:
+                out[-1] = (out[-1][0], out[-1][1] + length, out[-1][2])
+            else:
+                out.append((logical, length, physical))
+        return out
+
+    def _encode_extent_node(self, segments, depth, max_entries):
+        header = struct.pack("<HHHHI", 0xF30A, len(segments), max_entries, depth, 0)
+        body = b"".join(
+            struct.pack("<IHHI", logical, length, (physical >> 32) & 0xFFFF, physical & 0xFFFFFFFF)
+            for logical, length, physical in segments
+        )
+        return header + body
+
+    def build_extent_root(self, segments):
+        """Returns (60-byte i_block image, extra tree blocks, block count used)."""
+        segments = self._merge_segments(segments)
+        inline_max = (60 - 12) // 12
+        if len(segments) <= inline_max:
+            root = self._encode_extent_node(segments, 0, inline_max)
+            return root.ljust(60, b"\0"), [], 0
+
+        per_block = (self.block_size - 12) // 12
+        tree_blocks = []
+        level = segments
+        depth = 0
+        while len(level) > per_block:
+            groups = [level[i:i + per_block] for i in range(0, len(level), per_block)]
+            children = []
+            for chunk in groups:
+                block = self.allocate_blocks(1)[0]
+                tree_blocks.append(block)
+                self.write_block(block, self._encode_extent_node(chunk, depth, per_block)
+                                 .ljust(self.block_size, b"\0"))
+                children.append((chunk[0][0], 0, block))
+            level = children
+            depth += 1
+        # one leaf level, then the root
+        block = self.allocate_blocks(1)[0]
+        tree_blocks.append(block)
+        self.write_block(block, self._encode_extent_node(level, depth, per_block)
+                         .ljust(self.block_size, b"\0"))
+        root = self._encode_extent_node([(level[0][0], 0, block)], depth + 1, inline_max)
+        return root.ljust(60, b"\0"), tree_blocks, len(tree_blocks)
+
+    # ------------------------------------------------------------- new inodes
+
+    def _write_new_inode(self, ino, mode, size, segments, links, is_dir):
+        root, tree_blocks, _ = self.build_extent_root(segments)
+        data_blocks = sum(length for _l, length, _p in segments)
+        inode = bytearray(self.inode_size)
+        struct.pack_into("<H", inode, 0x00, mode)
+        struct.pack_into("<H", inode, 0x02, 0)                     # uid
+        struct.pack_into("<I", inode, 0x04, size & 0xFFFFFFFF)
+        struct.pack_into("<I", inode, 0x08, int(time.time()))       # atime
+        struct.pack_into("<I", inode, 0x0C, int(time.time()))       # ctime
+        struct.pack_into("<I", inode, 0x10, int(time.time()))       # mtime
+        struct.pack_into("<H", inode, 0x1A, links)
+        struct.pack_into("<I", inode, 0x1C, (data_blocks + len(tree_blocks)) * self.block_size // 512)
+        struct.pack_into("<I", inode, 0x20, INODE_FLAG_EXTENTS)
+        struct.pack_into("<I", inode, 0x64, (int(time.time()) ^ ino) & 0xFFFFFFFF)  # generation
+        struct.pack_into("<I", inode, 0x6C, (size >> 32) & 0xFFFFFFFF)
+        inode[0x28:0x64] = root
+        if self.inode_size > 128:
+            struct.pack_into("<H", inode, 0x80, 32)                 # i_extra_isize
+        self.write_inode(ino, inode)
+        return data_blocks + len(tree_blocks)
+
+    def write_blocks(self, data: bytes):
+        """Allocates blocks for `data`, writes it, and returns extent segments."""
+        block_size = self.block_size
+        count = max(1, (len(data) + block_size - 1) // block_size)
+        blocks = self.allocate_blocks(count)
+        padded = data.ljust(count * block_size, b"\0")
+        for index, block in enumerate(blocks):
+            self.write_block(block, padded[index * block_size:(index + 1) * block_size])
+        segments = []
+        logical = 0
+        for index, block in enumerate(blocks):
+            segments.append((index, 1, block))
+            logical += 1
+        return self._merge_segments(segments)
+
+    # ---------------------------------------------------------- dir mutation
+
+    def _blank_dir_block(self):
+        data = bytearray(self.block_size)
+        if self.has_csum:
+            struct.pack_into("<IHBB", data, self.block_size - 12, 0, 12, 0, 0xDE)
+        return data
+
+    def _dir_free_slot(self, dir_ino):
+        inode = self.read_inode(dir_ino)
+        block_size = self.block_size
+        limit = block_size - 12 if self.has_csum else block_size
+        for _logical, length, physical in sorted(self.file_blocks(inode)):
+            for index in range(length):
+                block = physical + index
+                data = bytearray(self.read_block(block))
+                entries = list(self._parse_dir_block(data))
+                if not entries:
+                    return block, 0, limit, data
+                last = entries[-1]
+                used = (8 + last[5] + 3) & ~3
+                slack = last[4] - used
+                if slack >= 12:
+                    return block, last[3], slack, data
+        return None
+
+    def _dir_append_block(self, dir_ino):
+        inode = self.read_inode(dir_ino)
+        segments = list(self.file_blocks(inode))
+        next_logical = max((logical + length for logical, length, _p in segments), default=0)
+        block = self.allocate_blocks(1)[0]
+        segments.append((next_logical, 1, block))
+        root, _tree, _ = self.build_extent_root(segments)
+        inode[0x28:0x64] = root
+        size = (next_logical + 1) * self.block_size
+        struct.pack_into("<I", inode, 0x04, size & 0xFFFFFFFF)
+        struct.pack_into("<I", inode, 0x6C, (size >> 32) & 0xFFFFFFFF)
+        blocks = sum(length for _l, length, _p in segments)
+        struct.pack_into("<I", inode, 0x1C, blocks * self.block_size // 512)
+        struct.pack_into("<I", inode, 0x10, int(time.time()))
+        self.write_inode(dir_ino, inode)
+        return block, self._blank_dir_block()
+
+    def dir_insert(self, dir_ino, name: str, child_ino: int, file_type: int):
+        inode = self.read_inode(dir_ino)
+        flags = struct.unpack_from("<I", inode, 0x20)[0]
+        if flags & 0x1000:
+            raise Ext4Error(
+                "this folder is hash-indexed; run 'simplify index' on it first, then add files")
+        raw = name.encode("utf-8")
+        need = (8 + len(raw) + 3) & ~3
+        limit = self.block_size - 12 if self.has_csum else self.block_size
+        slot = self._dir_free_slot(dir_ino)
+        if slot is not None and slot[2] < need:
+            slot = None
+        if slot is not None:
+            block, rec_off, slack, data = slot
+            entries = [e for e in self._parse_dir_block(data) if e[0] not in (".", "..")] \
+                if False else list(self._parse_dir_block(data))
+            target = None
+            for entry in entries:
+                if entry[3] == rec_off:
+                    target = entry
+                    break
+            if target is not None:
+                used = (8 + target[5] + 3) & ~3
+                struct.pack_into("<H", data, rec_off + 4, used)
+                start = rec_off + used
+                struct.pack_into("<IHBB", data, start, child_ino, slack, len(raw), file_type)
+                data[start + 8:start + slack] = raw.ljust(slack - 8, b"\0")
+            else:
+                start = rec_off
+                struct.pack_into("<IHBB", data, start, child_ino, limit - start, len(raw), file_type)
+                data[start + 8:start + limit] = raw.ljust(limit - start - 8, b"\0")
+            self._rewrite_dir_block(dir_ino, block, data)
+            return
+
+        block, data = self._dir_append_block(dir_ino)
+        struct.pack_into("<IHBB", data, 0, child_ino, limit, len(raw), file_type)
+        data[8:limit] = raw.ljust(limit - 8, b"\0")
+        self._rewrite_dir_block(dir_ino, block, data)
+
+    # ------------------------------------------------------------ operations
+
+    def add_file(self, path: str, data: bytes, mode: int = 0o644) -> int:
+        parts = [p for p in path.split("/") if p]
+        parent_path = "/" + "/".join(parts[:-1])
+        parent_ino = self.resolve(parent_path)
+        if parent_ino is None:
+            raise Ext4Error(f"parent directory not found: {parent_path}")
+        if self.resolve(path) is not None:
+            raise Ext4Error(f"already exists: {path}")
+        segments = self.write_blocks(data) if data else []
+        ino = self.alloc_inode()
+        self._write_new_inode(ino, S_IFREG | mode, len(data), segments, 1, False)
+        self.dir_insert(parent_ino, parts[-1], ino, FT_REG)
+        return ino
+
+    def mkdir(self, path: str, mode: int = 0o755) -> int:
+        parts = [p for p in path.split("/") if p]
+        parent_path = "/" + "/".join(parts[:-1])
+        parent_ino = self.resolve(parent_path)
+        if parent_ino is None:
+            raise Ext4Error(f"parent directory not found: {parent_path}")
+        if self.resolve(path) is not None:
+            raise Ext4Error(f"already exists: {path}")
+        block = self.allocate_blocks(1)[0]
+        self.write_block(block, bytes(self._blank_dir_block()))
+        ino = self.alloc_inode()
+        self._write_new_inode(ino, S_IFDIR | mode, self.block_size, [(0, 1, block)], 2, True)
+        # "." and ".." entries
+        self.dir_insert(ino, ".", ino, FT_DIR)
+        self.dir_insert(ino, "..", parent_ino, FT_DIR)
+        self.dir_insert(parent_ino, parts[-1], ino, FT_DIR)
+        parent = self.read_inode(parent_ino)
+        links = struct.unpack_from("<H", parent, 0x1A)[0]
+        struct.pack_into("<H", parent, 0x1A, links + 1)
+        self.write_inode(parent_ino, parent)
+        group = (ino - 1) // self.inodes_per_group
+        self._adjust_group_counts(group, used_dirs_delta=1)
+        return ino
+
+    def replace_file(self, path: str, data: bytes) -> int:
+        """Rewrites a file, growing it (allocating blocks) when it no longer fits."""
+        ino = self.resolve(path)
+        if ino is None:
+            raise Ext4Error(f"not found: {path}")
+        inode = self.read_inode(ino)
+        if self.inode_is_dir(inode):
+            raise Ext4Error("cannot replace a directory")
+        mode = struct.unpack_from("<H", inode, 0)[0]
+        capacity = self.capacity(path)
+        if len(data) <= capacity:
+            self.write_file_inplace(path, data)
+            return ino
+        self._free_inode_and_blocks(ino, inode)
+        segments = self.write_blocks(data) if data else []
+        self._write_new_inode(ino, mode, len(data), segments, 1, False)
+        return ino
+
+    def make_linear(self, path: str) -> int:
+        """Rebuilds an indexed (htree) directory as a simple linear directory."""
+        ino = self.resolve(path)
+        if ino is None:
+            raise Ext4Error(f"not found: {path}")
+        inode = self.read_inode(ino)
+        if not self.inode_is_dir(inode):
+            raise Ext4Error("not a directory")
+        flags = struct.unpack_from("<I", inode, 0x20)[0]
+        if not flags & 0x1000:
+            return 0
+        entries = [(".", ino, FT_DIR), ("..", self._parent_of(path), FT_DIR)]
+        entries += [(e["name"], e["ino"],
+                     FT_DIR if e["type"] == "dir" else
+                     FT_SYMLINK if e["type"] == "symlink" else FT_REG)
+                    for e in self.list_dir(ino)]
+        old_blocks = []
+        for _logical, length, physical in self.file_blocks(inode):
+            old_blocks.extend(range(physical, physical + length))
+        old_tree = self._extent_tree_blocks(bytes(inode[0x28:0x64]))
+
+        limit = self.block_size - 12 if self.has_csum else self.block_size
+        packed = []
+        current = bytearray()
+        for name, child, ftype in entries:
+            raw = name.encode("utf-8")
+            need = (8 + len(raw) + 3) & ~3
+            if len(current) + need > limit:
+                packed.append(bytes(current))
+                current = bytearray()
+            start = len(current)
+            current += bytearray(need)
+            struct.pack_into("<IHBB", current, start, child, need, len(raw), ftype)
+            current[start + 8:start + 8 + len(raw)] = raw
+        if current:
+            packed.append(bytes(current))
+        # last entry of each block absorbs the remaining space
+        blocks = []
+        for index, chunk in enumerate(packed):
+            data = self._blank_dir_block()
+            data[:len(chunk)] = chunk
+            entries_here = list(self._parse_dir_block(bytes(chunk).ljust(self.block_size, b"\0")))
+            if entries_here:
+                last = entries_here[-1]
+                struct.pack_into("<H", data, last[3] + 4, limit - last[3])
+            blocks.append(data)
+
+        new_blocks = self.allocate_blocks(len(blocks))
+        for block, data in zip(new_blocks, blocks):
+            self._rewrite_dir_block(ino, block, data)
+        for block in set(old_blocks) | set(old_tree):
+            group = self._group_of_block(block)
+            bitmap = bytearray(self.read_block(self.block_bitmap_block(group)))
+            self._set_bit(bitmap, self._bit_of_block(block), 0)
+            self._write_block_bitmap(group, bitmap)
+            self._adjust_group_counts(group, free_blocks_delta=1)
+
+        segments = [(index, 1, block) for index, block in enumerate(new_blocks)]
+        root, tree_blocks, _ = self.build_extent_root(segments)
+        inode[0x28:0x64] = root
+        size = len(blocks) * self.block_size
+        struct.pack_into("<I", inode, 0x04, size)
+        struct.pack_into("<I", inode, 0x6C, 0)
+        total = len(new_blocks) + len(tree_blocks)
+        struct.pack_into("<I", inode, 0x1C, total * self.block_size // 512)
+        struct.pack_into("<I", inode, 0x20, flags & ~0x1000)
+        struct.pack_into("<I", inode, 0x10, int(time.time()))
+        self.write_inode(ino, inode)
+        return len(entries)
+
+    def _parent_of(self, path: str) -> int:
+        parts = [p for p in path.split("/") if p]
+        parent = self.resolve("/" + "/".join(parts[:-1])) if len(parts) > 1 else 2
+        return parent if parent is not None else 2
+
+    def rename(self, path: str, new_name: str) -> int:
+        parts = [p for p in path.split("/") if p]
+        if not parts:
+            raise Ext4Error("cannot rename the root")
+        parent_path = "/" + "/".join(parts[:-1])
+        parent_ino = self.resolve(parent_path)
+        if parent_ino is None:
+            raise Ext4Error("parent directory not found")
+        if "/" in new_name:
+            raise Ext4Error("new name must not contain a slash")
+        ino = self.resolve(path)
+        if ino is None:
+            raise Ext4Error(f"not found: {path}")
+        inode = self.read_inode(ino)
+        ftype = FT_DIR if self.inode_is_dir(inode) else FT_REG
+        raw = new_name.encode("utf-8")
+        need = (8 + len(raw) + 3) & ~3
+        parent = self.read_inode(parent_ino)
+        for _logical, length, physical in sorted(self.file_blocks(parent)):
+            for index in range(length):
+                block = physical + index
+                data = bytearray(self.read_block(block))
+                for name, entry_ino, _ftype, rec_off, rec_len, _name_len in \
+                        self._parse_dir_block(data):
+                    if name != parts[-1] or entry_ino != ino:
+                        continue
+                    if need <= rec_len:
+                        # In-place rename: same slot, new bytes, correct tail checksum.
+                        struct.pack_into("<IHBB", data, rec_off, ino, rec_len, len(raw), ftype)
+                        data[rec_off + 8:rec_off + rec_len] = raw.ljust(rec_len - 8, b"\0")
+                        self._rewrite_dir_block(parent_ino, block, data)
+                        return ino
+                    break
+        if struct.unpack_from("<I", parent, 0x20)[0] & 0x1000:
+            raise Ext4Error("this folder is hash-indexed; shorten the name or simplify the index first")
+        if not self.unlink(parent_ino, parts[-1]):
+            raise Ext4Error("could not remove the old name")
+        self.dir_insert(parent_ino, new_name, ino, ftype)
+        return ino

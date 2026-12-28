@@ -1,0 +1,3 @@
+# Only needed for the Qt desktop interface (start_gui.py / `imagetool gui`).
+# The CLI and the core library are standard library only.
+PySide6-Essentials>=6.5
