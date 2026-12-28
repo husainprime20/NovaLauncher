@@ -49,7 +49,8 @@ class AppDrawerActivity : AppCompatActivity() {
 
         scrim.setOnClickListener { closeDrawer() }
 
-        onBackPressedDispatcher.addOnBackPressedCallback(
+        onBackPressedDispatcher.addCallback(
+            this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     closeDrawer()
