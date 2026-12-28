@@ -269,6 +269,8 @@ class MainWindow(QMainWindow):
         self.a_mkdir = act("New folder…", self.make_folder, "Ctrl+Shift+N")
         self.a_extract = act("Extract…", self.extract_file, "Ctrl+E", "Save the selected file to your computer")
         self.a_rename = act("Rename…", self.rename_entry, "F2")
+        self.a_perm = act("Permissions…", self.set_permissions, "Ctrl+P",
+                          "Change the octal permission bits (e.g. 644 for files, 755 for scripts)")
         self.a_delete = act("Delete", self.delete_entry, "Del", "Remove the selection from the image")
         self.a_debloat = act("Debloat…", self.debloat, "Ctrl+D")
         self.a_simplify = act("Simplify folder index", self.simplify, None,
@@ -290,7 +292,7 @@ class MainWindow(QMainWindow):
 
         edit_menu = menu.addMenu("&Edit")
         for action in (self.a_add, self.a_mkdir, None, self.a_replace, self.a_rename,
-                       self.a_delete, None, self.a_search, self.a_refresh):
+                       self.a_perm, self.a_delete, None, self.a_search, self.a_refresh):
             edit_menu.addSeparator() if action is None else edit_menu.addAction(action)
 
         tools_menu = menu.addMenu("&Tools")
@@ -304,7 +306,7 @@ class MainWindow(QMainWindow):
         bar.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.addToolBar(bar)
         for action in (self.a_open, self.a_backup, self.a_add, self.a_mkdir, self.a_extract,
-                       self.a_replace, self.a_rename, self.a_delete, self.a_debloat,
+                       self.a_replace, self.a_rename, self.a_perm, self.a_delete, self.a_debloat,
                        self.a_search, self.a_export):
             bar.addAction(action)
 
@@ -432,7 +434,7 @@ class MainWindow(QMainWindow):
 
     def _set_enabled(self, on: bool):
         for action in (self.a_backup, self.a_add, self.a_mkdir, self.a_extract, self.a_replace,
-                       self.a_rename, self.a_delete, self.a_debloat, self.a_simplify,
+                       self.a_rename, self.a_perm, self.a_delete, self.a_debloat, self.a_simplify,
                        self.a_search, self.a_export, self.a_refresh):
             action.setEnabled(on)
 
@@ -609,17 +611,25 @@ class MainWindow(QMainWindow):
         self.current_file = path
         self.preview_title.setText(path)
         writable = self.session.allow_write and self.session.iso is None
+        mode_text = ""
+        try:
+            info = self.session.fs.stat(path) if self.session.iso is None else None
+            if info:
+                mode_text = " · mode " + oct(info["mode"] & 0o7777)[2:]
+        except Exception:
+            mode_text = ""
         if data["text"] is None:
             self.current_is_text = False
             self.editor.setPlainText("")
-            self.preview_meta.setText(f"{human(data['size'])} · binary file — use Extract to save it")
+            self.preview_meta.setText(
+                f"{human(data['size'])}{mode_text} · binary file — use Extract to save it")
             self.save_btn.setVisible(False)
         else:
             self.current_is_text = True
             self.editor.setPlainText(data["text"])
             capacity = data.get("capacity") or data["size"]
             self.preview_meta.setText(
-                f"{human(data['size'])} · edit in place up to {human(capacity)} · "
+                f"{human(data['size'])}{mode_text} · fits {human(capacity)} in place, grows if longer · "
                 + ("writable" if writable else "read-only")
             )
             self.save_btn.setVisible(writable)
@@ -708,6 +718,42 @@ class MainWindow(QMainWindow):
             size = self.session.extract(entry["path"], target)
             self.log_line(f"Extracted {entry['path']} ({human(size)})")
             self.status(f"Saved to {target}")
+        except Exception as exc:
+            self.fail(str(exc))
+
+    def set_permissions(self):
+        from PySide6.QtWidgets import QInputDialog
+        entry = self.selected_entry()
+        if not entry:
+            return
+        if self.session.iso is not None:
+            self.fail("ISO images are read-only")
+            return
+        try:
+            info = self.session.fs.stat(entry["path"])
+        except Exception as exc:
+            self.fail(str(exc))
+            return
+        if info is None:
+            self.fail("nothing selected")
+            return
+        current = oct(info["mode"] & 0o7777)[2:]
+        text, ok = QInputDialog.getText(
+            self, "Permissions",
+            f"Octal mode for {os.path.basename(entry['path'])} (current {current}):",
+            text=current)
+        if not ok or not text.strip():
+            return
+        try:
+            mode = int(text.strip().lstrip("0o"), 8)
+        except ValueError:
+            self.fail("that is not an octal number (try 644 or 755)")
+            return
+        try:
+            result = self.session.chmod(entry["path"], mode)
+            self.log_line(f"chmod {oct(result & 0o7777)[2:]} {entry['path']}")
+            self.refresh()
+            self.preview(entry["path"]) if entry["type"] != "dir" else None
         except Exception as exc:
             self.fail(str(exc))
 

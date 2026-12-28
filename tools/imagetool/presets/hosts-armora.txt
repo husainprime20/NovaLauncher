@@ -1,0 +1,46 @@
+# Armora starter blocklist for /system/etc/hosts
+# Replace the blocklist with a bigger one if you want; the tool grows the file.
+127.0.0.1 localhost
+::1 localhost
+0.0.0.0 doubleclick.net
+0.0.0.0 googleadservices.com
+0.0.0.0 googlesyndication.com
+0.0.0.0 google-analytics.com
+0.0.0.0 analytics.google.com
+0.0.0.0 app-measurement.com
+0.0.0.0 firebase-settings.crashlytics.com
+0.0.0.0 crashlytics.com
+0.0.0.0 ads.yahoo.com
+0.0.0.0 adservice.google.com
+0.0.0.0 pagead2.googlesyndication.com
+0.0.0.0 partnerad.l.google.com
+0.0.0.0 admob.com
+0.0.0.0 amazon-adsystem.com
+0.0.0.0 media.net
+0.0.0.0 taboola.com
+0.0.0.0 outbrain.com
+0.0.0.0 scorecardresearch.com
+0.0.0.0 quantserve.com
+0.0.0.0 criteo.com
+0.0.0.0 criteo.net
+0.0.0.0 applovin.com
+0.0.0.0 unityads.unity3d.com
+0.0.0.0 vungle.com
+0.0.0.0 ironsrc.com
+0.0.0.0 inmobi.com
+0.0.0.0 mopub.com
+0.0.0.0 adjust.com
+0.0.0.0 appsflyer.com
+0.0.0.0 branch.io
+0.0.0.0 kochava.com
+0.0.0.0 mixpanel.com
+0.0.0.0 segment.io
+0.0.0.0 amplitude.com
+0.0.0.0 bugsnag.com
+0.0.0.0 newrelic.com
+0.0.0.0 sentry.io
+0.0.0.0 telemetry.mozilla.org
+0.0.0.0 bam.nr-data.net
+# BlueStacks house telemetry (keep the last two commented if you rely on the app store)
+# 0.0.0.0 bluestacks.com
+# 0.0.0.0 cloud.bluestacks.com

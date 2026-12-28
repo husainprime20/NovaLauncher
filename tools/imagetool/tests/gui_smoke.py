@@ -79,6 +79,9 @@ def main():
           f"rows={window.table.rowCount()} meta={window.preview_meta.text()[:60]!r} "
           f"text={window.editor.toPlainText()[:20]!r}")
 
+    mode = window.session.chmod("/system/etc/hosts", 0o644)
+    check("permissions editable", mode & 0o7777 == 0o644, oct(mode))
+
     window.update_stats()
     check("stats rendered", "free" in window.stats.text().lower(), window.stats.text()[:60])
 

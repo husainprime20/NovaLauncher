@@ -1095,3 +1095,15 @@ class Ext4:
             raise Ext4Error("could not remove the old name")
         self.dir_insert(parent_ino, new_name, ino, ftype)
         return ino
+
+    def chmod(self, path: str, mode: int) -> int:
+        """Changes permission bits (the file type is preserved)."""
+        ino = self.resolve(path)
+        if ino is None:
+            raise Ext4Error(f"not found: {path}")
+        inode = self.read_inode(ino)
+        current = struct.unpack_from("<H", inode, 0)[0]
+        struct.pack_into("<H", inode, 0, (current & S_IFMT) | (mode & 0o7777))
+        struct.pack_into("<I", inode, 0x0C, int(time.time()))
+        self.write_inode(ino, inode)
+        return struct.unpack_from("<H", inode, 0)[0]

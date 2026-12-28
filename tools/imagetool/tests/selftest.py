@@ -135,6 +135,7 @@ def test_write_ops(root):
         fs.add_file("/system/app/NewFolder/inner.bin", b"B" * 7000)
         fs.replace_file("/system/etc/hosts", b"127.0.0.1 localhost\n" * 60)
         fs.rename("/system/etc/added.txt", "renamed.txt")
+        fs.chmod("/system/etc/hosts", 0o600)
         fs.delete("/product/app")
         handle.flush()
     clean, output = fsck_clean(e2fsck, image)
@@ -147,6 +148,8 @@ def test_write_ops(root):
         check("new folder populated",
               [e["name"] for e in fs.list_dir(fs.resolve("/system/app/NewFolder"))] == ["inner.bin"])
         check("grown file size", fs.stat("/system/etc/hosts")["size"] == 20 * 60)
+        check("chmod applied", fs.stat("/system/etc/hosts")["mode"] & 0o7777 == 0o600,
+              oct(fs.stat("/system/etc/hosts")["mode"]))
 
 
 def test_indexed_directories(root):

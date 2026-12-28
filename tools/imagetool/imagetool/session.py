@@ -252,10 +252,28 @@ class Session:
         fs = self.require_fs()
         if not self.backup_path:
             self.backup()
-        fs.write_file_inplace(path, content.encode("utf-8"))
+        data = content.encode("utf-8")
+        capacity = 0
+        try:
+            capacity = fs.capacity(path)
+        except Exception:
+            capacity = 0
+        if len(data) > capacity:
+            # The edit does not fit the blocks the file already owns: allocate new ones.
+            fs.replace_file(path, data)
+            self.note(f"Rewrote {path} (grew to {len(data)} bytes)")
+        else:
+            fs.write_file_inplace(path, data)
+            self.note(f"Rewrote {path}")
         self.image.flush()
-        self.note(f"Rewrote {path}")
         return self.state()
+
+    def chmod(self, path: str, mode: int):
+        fs = self._guard()
+        result = fs.chmod(path, mode)
+        self.image.flush()
+        self.note(f"chmod {oct(mode)} {path}")
+        return result
 
     # ---------------------------------------------------------- add / replace
 

@@ -173,6 +173,14 @@ def cmd_simplify(args):
     session.close()
 
 
+def cmd_chmod(args):
+    session = Session()
+    session.open(args.image, writable=True)
+    mode = session.chmod(args.path, int(args.mode, 8))
+    print(f"{args.path} now {oct(mode)}")
+    session.close()
+
+
 def cmd_extract(args):
     session = Session()
     session.open(args.image, writable=False)
@@ -273,6 +281,12 @@ def main(argv=None):
     p.add_argument("image")
     p.add_argument("path")
     p.set_defaults(func=cmd_simplify)
+
+    p = sub.add_parser("chmod", help="change permission bits inside the image")
+    p.add_argument("image")
+    p.add_argument("path")
+    p.add_argument("mode", help="octal, e.g. 755")
+    p.set_defaults(func=cmd_chmod)
 
     p = sub.add_parser("extract", help="copy a file out of the image")
     p.add_argument("image")

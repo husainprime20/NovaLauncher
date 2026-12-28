@@ -60,7 +60,13 @@ all: `py -3 -m imagetool --help`.
 | Simplify index | Turns a hash-indexed folder into a plain one so files can be added there |
 | Convert | **Export / convert…** → raw, sparse, VHD, VHDX or VDI |
 | Search | **Search everywhere…** matches any path on the image |
+| Permissions | **Permissions…** (Ctrl+P) — octal mode, e.g. `644` for APKs, `755` for scripts |
 | Backup | **Backup** — or just let the first change do it automatically |
+
+**What to customise, step by step:** see [CUSTOMIZE.md](CUSTOMIZE.md) — ad/telemetry
+blocking, debloat, disabling an app without deleting it, installing a launcher as a
+system app, `build.prop` tuning, fonts, ringtones, boot animation, privileged
+permissions, and the honest list of things this tool cannot do.
 
 Every change is logged in the Activity panel, and a `*.bak-<timestamp>` copy of the
 image is written before the first modification.
@@ -78,6 +84,7 @@ py -3 -m imagetool mkdir    Root.vhd /system/etc/init.d
 py -3 -m imagetool mv       Root.vhd /system/app/Chrome ChromeOld
 py -3 -m imagetool extract  Root.vhd /system/build.prop build.prop
 py -3 -m imagetool simplify Root.vhd /system/app
+py -3 -m imagetool chmod    Root.vhd /system/etc/init.sh 755
 py -3 -m imagetool convert  Root.vhd system.vhdx --format vhdx
 py -3 -m imagetool gui      Root.vhd
 ```
