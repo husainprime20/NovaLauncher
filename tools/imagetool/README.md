@@ -26,9 +26,11 @@ tools/imagetool
 
 ## Getting it on Windows
 
-**Option A — the .exe (no Python).** Every push builds `ArmoraImageTool.exe` in the
-*Image tool → Windows executable* workflow; download it from the run's artifacts (or
-from the release once a `v*` tag is pushed). Double-click it.
+**Option A — the .exe (no Python).** Download `ArmoraImageTool.exe` from the
+[`imagetool-0.2` release](https://github.com/husainprime20/NovaLauncher/releases/tag/imagetool-0.2)
+(or from the artifacts of any *Image tool → Windows executable* run). It is a
+self-contained single file: double-click it. Windows shows "unknown publisher"
+because the build is not code-signed — *More info → Run anyway*.
 
 **Option B — from source.**
 
