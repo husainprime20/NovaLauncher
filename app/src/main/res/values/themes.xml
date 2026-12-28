@@ -3,11 +3,11 @@
 
     <style name="Theme.Aetheron" parent="Theme.AppCompat.NoActionBar">
         <item name="colorPrimary">@color/accent</item>
-        <item name="colorPrimaryDark">@color/void</item>
+        <item name="colorPrimaryDark">@color/void_black</item>
         <item name="colorAccent">@color/accent_bright</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_dim</item>
-        <item name="android:windowBackground">@color/void</item>
+        <item name="android:windowBackground">@color/void_black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>

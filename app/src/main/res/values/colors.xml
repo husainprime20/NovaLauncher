@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- AETHERON palette: void black, violet neon, glass panels. -->
-    <color name="void">#FF050309</color>
+    <color name="void_black">#FF050309</color>
     <color name="void_violet">#FF170F2B</color>
 
     <!-- Glass surfaces -->
