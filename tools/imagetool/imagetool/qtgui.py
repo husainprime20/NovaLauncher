@@ -554,6 +554,11 @@ class MainWindow(QMainWindow):
             size_item = QTableWidgetItem("—" if entry["type"] == "dir" else human(entry["size"]))
             size_item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
             self.table.setItem(row, 2, size_item)
+        self.table.clearSelection()
+        self.current_file = None
+        self.editor.setPlainText("")
+        self.preview_title.setText("FILE")
+        self.preview_meta.setText("Select a file to preview it.")
         self.status(f"{len(entries)} items in {path}")
 
     def go_up(self):

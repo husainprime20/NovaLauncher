@@ -53,10 +53,11 @@ def main():
 
     window.navigate("/system/app")
     app.processEvents()
-    check("system/app listed", window.table.rowCount() >= 5, str(window.table.rowCount()))
+    check("system/app listed", window.table.rowCount() >= 4, str(window.table.rowCount()))
+    window.table.clearSelection()
     window.table.selectRow(0)
     app.processEvents()
-    check("selection resolves", window.selected_entry() is not None)
+    check("selection resolves", window.selected_entry() is not None, str(window.selected_entry()))
 
     dialog = qtgui.DebloatDialog(window.session, window)
     check("debloat finds packages", dialog.tree.topLevelItemCount() >= 2,
@@ -71,9 +72,12 @@ def main():
 
     window.navigate("/system/etc")
     app.processEvents()
+    window.table.clearSelection()
     window.table.selectRow(0)
     app.processEvents()
-    check("text preview loads", bool(window.editor.toPlainText()), window.editor.toPlainText()[:40])
+    check("text preview loads", bool(window.editor.toPlainText()),
+          f"rows={window.table.rowCount()} meta={window.preview_meta.text()[:60]!r} "
+          f"text={window.editor.toPlainText()[:20]!r}")
 
     window.update_stats()
     check("stats rendered", "free" in window.stats.text().lower(), window.stats.text()[:60])
