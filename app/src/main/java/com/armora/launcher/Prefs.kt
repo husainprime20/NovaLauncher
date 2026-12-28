@@ -20,8 +20,8 @@ enum class EffectKind(val label: String) {
     NONE("None")
 }
 
-/** The character in the corner. */
-enum class Companion(val label: String) {
+/** The character in the corner. (Not named `Companion`: that is a reserved Kotlin name.) */
+enum class Mascot(val label: String) {
     ARMORA("Armora"),
     AETHERON("Aetheron"),
     NONE("None")
@@ -174,10 +174,10 @@ object Prefs {
         prefs(context).edit().putInt(KEY_DENSITY, value.coerceIn(DENSITY_LOW, DENSITY_HIGH)).apply()
     }
 
-    fun companion(context: Context): Companion =
-        readEnum(context, KEY_COMPANION, Companion.ARMORA)
+    fun companion(context: Context): Mascot =
+        readEnum(context, KEY_COMPANION, Mascot.ARMORA)
 
-    fun setCompanion(context: Context, value: Companion) =
+    fun setCompanion(context: Context, value: Mascot) =
         write(context, KEY_COMPANION, value.name)
 
     /** Grid columns in the drawer; 6 is the compact default. */

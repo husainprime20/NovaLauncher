@@ -198,15 +198,15 @@ class HomeActivity : AppCompatActivity() {
 
         // Companion choice.
         when (Prefs.companion(this)) {
-            Companion.ARMORA -> {
+            Mascot.ARMORA -> {
                 companion.setImageResource(R.drawable.armora_mascot)
                 companion.visibility = View.VISIBLE
             }
-            Companion.AETHERON -> {
+            Mascot.AETHERON -> {
                 companion.setImageResource(R.drawable.aetheron_mascot)
                 companion.visibility = View.VISIBLE
             }
-            Companion.NONE -> companion.visibility = View.GONE
+            Mascot.NONE -> companion.visibility = View.GONE
         }
 
         // Grid density.

@@ -84,10 +84,10 @@ class SettingsActivity : AppCompatActivity() {
         // ---- companion
         section(getString(R.string.pref_companion))
         choice(
-            options = Companion.values().map { it.label },
+            options = Mascot.values().map { it.label },
             selected = Prefs.companion(this).ordinal,
             onSelect = { index ->
-                Prefs.setCompanion(this, Companion.values()[index])
+                Prefs.setCompanion(this, Mascot.values()[index])
                 buildRows()
             }
         )
