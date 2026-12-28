@@ -1,0 +1,44 @@
+name: Image tool self-test
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'tools/imagetool/**'
+      - '.github/workflows/imagetool.yml'
+  pull_request:
+    paths:
+      - 'tools/imagetool/**'
+      - '.github/workflows/imagetool.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    name: Self-test (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.12']
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      # The self-test builds real ext4 images and validates its writes with e2fsck.
+      - name: Install e2fsprogs
+        run: sudo apt-get update && sudo apt-get install -y e2fsprogs
+
+      - name: Run self-test
+        working-directory: tools/imagetool
+        run: python3 tests/selftest.py
+
+      - name: CLI smoke test
+        working-directory: tools/imagetool
+        run: python3 -m imagetool --help
