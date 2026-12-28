@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Lite Launcher</string>
-    <string name="all_apps">All apps</string>
-    <string name="swipe_up_hint">Swipe up</string>
-    <string name="drawer_loading">Loading apps…</string>
+    <string name="app_name">Aetheron</string>
+    <string name="wordmark">AETHERON</string>
+    <string name="all_apps">ALL APPLICATIONS</string>
     <string name="drawer_empty">No apps found</string>
     <string name="app_missing">%1$s is no longer installed</string>
+    <string name="open_app_drawer">Open app drawer</string>
 </resources>

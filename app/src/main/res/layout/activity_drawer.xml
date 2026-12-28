@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Dims the home screen behind the sheet and eats stray taps. -->
+    <!-- Dims the live home screen and eats stray taps. -->
     <View
         android:id="@+id/scrim"
         android:layout_width="match_parent"
@@ -15,29 +15,52 @@
         android:id="@+id/sheet"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="88dp"
-        android:background="@drawable/bg_sheet"
+        android:layout_marginTop="76dp"
+        android:background="@drawable/bg_glass_sheet"
         android:orientation="vertical"
         android:paddingTop="10dp"
-        android:paddingBottom="18dp">
+        android:paddingBottom="14dp">
 
         <View
-            android:layout_width="36dp"
+            android:layout_width="34dp"
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
             android:background="@drawable/bg_handle" />
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="20dp"
-            android:layout_marginTop="14dp"
-            android:layout_marginBottom="6dp"
-            android:letterSpacing="0.02"
-            android:text="@string/all_apps"
-            android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:layout_marginLeft="22dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginRight="22dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:background="@drawable/divider_fade"
+                android:rotation="180" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="12dp"
+                android:layout_marginRight="12dp"
+                android:letterSpacing="0.3"
+                android:text="@string/all_apps"
+                android:textColor="@color/text_dim"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:background="@drawable/divider_fade" />
+        </LinearLayout>
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -49,9 +72,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingLeft="8dp"
+                android:paddingLeft="10dp"
                 android:paddingTop="4dp"
-                android:paddingRight="8dp"
+                android:paddingRight="10dp"
                 android:paddingBottom="8dp"
                 android:scrollbars="none" />
 
@@ -61,16 +84,17 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:indeterminateTint="@color/purple_accent" />
+                android:indeterminateTint="@color/accent" />
 
             <TextView
                 android:id="@+id/drawerEmpty"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
+                android:letterSpacing="0.1"
                 android:text="@string/drawer_empty"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>

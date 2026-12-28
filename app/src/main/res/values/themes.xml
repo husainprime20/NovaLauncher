@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.LiteLauncher" parent="Theme.AppCompat.NoActionBar">
-        <item name="colorPrimary">@color/purple_primary</item>
-        <item name="colorPrimaryDark">@color/background</item>
-        <item name="colorAccent">@color/purple_accent</item>
+    <style name="Theme.Aetheron" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorPrimaryDark">@color/void</item>
+        <item name="colorAccent">@color/accent_bright</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
-        <item name="android:textColorSecondary">@color/text_secondary</item>
-        <item name="android:windowBackground">@color/background</item>
+        <item name="android:textColorSecondary">@color/text_dim</item>
+        <item name="android:windowBackground">@color/void</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
     </style>
 
     <!--
-        Drawer window: fully transparent so only the bottom sheet is drawn.
-        Because a translucent window also lets touches through where nothing is
-        drawn, the scrim view (which fills the window) consumes them instead.
+        Drawer window: fully transparent so only the glass sheet is drawn over the
+        live home screen. The scrim view fills the window and consumes touches.
     -->
-    <style name="Theme.LiteLauncher.Drawer" parent="Theme.LiteLauncher">
+    <style name="Theme.Aetheron.Drawer" parent="Theme.Aetheron">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>

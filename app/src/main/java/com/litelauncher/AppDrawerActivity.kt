@@ -1,7 +1,5 @@
 package com.litelauncher
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -16,12 +14,12 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.launch
 
 /**
- * Translucent app drawer.
+ * The app drawer: a glass sheet over the live home screen.
  *
- * The window itself is transparent: only the bottom sheet is drawn, over a scrim
- * that dims the home screen behind it. Opening slides the sheet up on a
- * Material-style decelerate curve; tapping the scrim or pressing back slides it
- * back down before finishing, so the animation is never cut off.
+ * The window is transparent, so only the sheet is drawn above a scrim that dims
+ * the aurora behind it. Opening slides the sheet up on a Material-style
+ * decelerate curve; tapping the scrim or pressing back slides it down before
+ * finishing, so the animation is never cut off mid-frame.
  */
 class AppDrawerActivity : AppCompatActivity() {
 
@@ -111,27 +109,17 @@ class AppDrawerActivity : AppCompatActivity() {
     }
 
     private fun launchApp(app: AppInfo) {
-        val intent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            setClassName(app.packageName, app.activityName)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-        }
-
-        try {
-            startActivity(intent)
-            // Hand off without a drawer close animation: the target app is already on top.
+        if (AppLauncher.launch(this, app)) {
+            // Hand off without a close animation: the target app is already on top.
             finish()
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, getString(R.string.app_missing, app.label), Toast.LENGTH_SHORT)
-                .show()
-        } catch (e: SecurityException) {
+        } else {
             Toast.makeText(this, getString(R.string.app_missing, app.label), Toast.LENGTH_SHORT)
                 .show()
         }
     }
 
     private companion object {
-        const val GRID_COLUMNS = 4
+        const val GRID_COLUMNS = 5
         const val SHEET_DURATION = 280L
         const val SCRIM_DURATION = 200L
     }
