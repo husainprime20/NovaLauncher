@@ -380,14 +380,14 @@ class MainWindow(QMainWindow):
         self.editor.setPlaceholderText("Text files open here and can be saved in place.")
         right_layout.addWidget(self.editor, 1)
         row = QHBoxLayout()
-        self.save_inplace = QPushButton("Save in place")
-        self.save_inplace.setObjectName("primary")
-        self.save_inplace.clicked.connect(self.save_inplace)
+        self.save_btn = QPushButton("Save in place")
+        self.save_btn.setObjectName("primary")
+        self.save_btn.clicked.connect(self.save_inplace)
         self.replace_btn = QPushButton("Replace with file…")
         self.replace_btn.clicked.connect(self.replace_file)
         self.extract_btn = QPushButton("Extract…")
         self.extract_btn.clicked.connect(self.extract_file)
-        row.addWidget(self.save_inplace)
+        row.addWidget(self.save_btn)
         row.addWidget(self.replace_btn)
         row.addWidget(self.extract_btn)
         right_layout.addLayout(row)
@@ -608,7 +608,7 @@ class MainWindow(QMainWindow):
             self.current_is_text = False
             self.editor.setPlainText("")
             self.preview_meta.setText(f"{human(data['size'])} · binary file — use Extract to save it")
-            self.save_inplace.setVisible(False)
+            self.save_btn.setVisible(False)
         else:
             self.current_is_text = True
             self.editor.setPlainText(data["text"])
@@ -617,7 +617,7 @@ class MainWindow(QMainWindow):
                 f"{human(data['size'])} · edit in place up to {human(capacity)} · "
                 + ("writable" if writable else "read-only")
             )
-            self.save_inplace.setVisible(writable)
+            self.save_btn.setVisible(writable)
         self.replace_btn.setVisible(writable)
 
     def save_inplace(self):
