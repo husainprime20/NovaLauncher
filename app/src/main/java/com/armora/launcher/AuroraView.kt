@@ -45,6 +45,7 @@ class AuroraView @JvmOverloads constructor(
     )
 
     private var palette: Palette? = null
+    private var intensity: Float = 1f
     private var external: Bitmap? = null
     private var blurred: Bitmap? = null
     private var aurora: Bitmap? = null
@@ -55,6 +56,13 @@ class AuroraView @JvmOverloads constructor(
     fun setPalette(newPalette: Palette) {
         if (palette == newPalette) return
         palette = newPalette
+        renderNow()
+    }
+
+    /** Ribbon saturation: 0.62 soft, 1 rich, 1.38 vivid. */
+    fun setIntensity(scale: Float) {
+        if (scale == intensity) return
+        intensity = scale
         renderNow()
     }
 
@@ -160,7 +168,9 @@ class AuroraView @JvmOverloads constructor(
 
         // 2. Aurora ribbons, added together so overlaps bloom instead of muddying.
         RIBBONS.forEachIndexed { index, ribbon ->
-            val color = active.ribbons[index % active.ribbons.size]
+            val raw = active.ribbons[index % active.ribbons.size]
+            // Intensity scales the ribbon alpha; the colour itself stays the theme's.
+            val color = Gradients.withAlpha(raw, (Color.alpha(raw) / 255f * intensity).coerceIn(0f, 1f))
 
             // Ribbons run diagonally, low on the left and high on the right, with a
             // wave riding on top of that baseline.
@@ -193,6 +203,23 @@ class AuroraView @JvmOverloads constructor(
             }
             canvas.drawPath(path, paint)
         }
+
+        // 2b. Diagonal sheen: a slow accent-to-accent2 wash across the upper half, which
+        // is what gives the wallpaper a gradient feel rather than a flat black field.
+        val sheen = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, w, h * 0.62f,
+                intArrayOf(
+                    Gradients.withAlpha(active.accent, 0.045f * intensity),
+                    0x00000000,
+                    Gradients.withAlpha(active.accent2, 0.05f * intensity)
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+        }
+        canvas.drawRect(0f, 0f, w, h * 0.72f, sheen)
 
         // 3. Centre bloom for depth.
         val bloom = Paint().apply {

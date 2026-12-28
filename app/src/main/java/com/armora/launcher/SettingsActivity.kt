@@ -48,6 +48,7 @@ class SettingsActivity : AppCompatActivity() {
 
         adapter = SettingsAdapter(
             palette = palette,
+            gradients = Prefs.gradients(this),
             density = resources.displayMetrics.density,
             rows = buildRows().toMutableList(),
             onChoice = { row, index -> onChoice(row, index) },
@@ -99,6 +100,18 @@ class SettingsActivity : AppCompatActivity() {
             options = BackgroundSource.values().map { it.label },
             selected = Prefs.background(this).ordinal
         )
+        rows += SettingsRow.Choice(
+            key = KEY_INTENSITY,
+            title = getString(R.string.title_intensity),
+            options = ColorIntensity.values().map { it.label },
+            selected = Prefs.intensity(this).ordinal
+        )
+        rows += SettingsRow.Toggle(
+            key = KEY_GRADIENTS,
+            title = getString(R.string.title_gradients),
+            subtitle = getString(R.string.subtitle_gradients),
+            checked = Prefs.gradients(this)
+        )
 
         rows += SettingsRow.Header(getString(R.string.section_motion))
         rows += SettingsRow.Choice(
@@ -141,6 +154,12 @@ class SettingsActivity : AppCompatActivity() {
             ),
             selected = scales.indexOfFirst { abs(it - Prefs.uiScale(this)) < 0.01f }
                 .let { if (it >= 0) it else 1 }
+        )
+        rows += SettingsRow.Choice(
+            key = KEY_CLOCK_STYLE,
+            title = getString(R.string.title_clock_face),
+            options = ClockStyle.values().map { it.label },
+            selected = Prefs.clockStyle(this).ordinal
         )
         rows += SettingsRow.Toggle(
             key = KEY_CLOCK,
@@ -204,6 +223,14 @@ class SettingsActivity : AppCompatActivity() {
                 Prefs.setDensity(this, index)
                 refresh()
             }
+            KEY_INTENSITY -> {
+                Prefs.setIntensity(this, ColorIntensity.values()[index])
+                refresh()
+            }
+            KEY_CLOCK_STYLE -> {
+                Prefs.setClockStyle(this, ClockStyle.values()[index])
+                refresh()
+            }
             KEY_COMPANION -> {
                 Prefs.setCompanion(this, Mascot.values()[index])
                 refresh()
@@ -224,6 +251,12 @@ class SettingsActivity : AppCompatActivity() {
         when (row.key) {
             KEY_CLOCK -> Prefs.setClock24h(this, checked)
             KEY_DATE -> Prefs.setShowDate(this, checked)
+            KEY_GRADIENTS -> {
+                Prefs.setGradients(this, checked)
+                // Chips are styled per instance, so the list repaints with the new fill.
+                adapter.setGradients(checked)
+                refresh()
+            }
         }
         refresh()
     }
@@ -330,6 +363,9 @@ class SettingsActivity : AppCompatActivity() {
         const val KEY_COMPANION = "companion"
         const val KEY_COLUMNS = "columns"
         const val KEY_ZOOM = "zoom"
+        const val KEY_INTENSITY = "intensity"
+        const val KEY_GRADIENTS = "gradients"
+        const val KEY_CLOCK_STYLE = "clock_style"
         const val KEY_CLOCK = "clock"
         const val KEY_DATE = "date"
         const val KEY_WALLPAPER = "wallpaper"

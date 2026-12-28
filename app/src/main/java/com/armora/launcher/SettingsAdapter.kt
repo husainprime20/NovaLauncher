@@ -17,6 +17,7 @@ import kotlin.math.roundToInt
  */
 class SettingsAdapter(
     private val palette: Palette,
+    gradients: Boolean,
     private val density: Float,
     private val rows: MutableList<SettingsRow>,
     private val onChoice: (SettingsRow.Choice, Int) -> Unit,
@@ -24,7 +25,16 @@ class SettingsAdapter(
     private val onAction: (SettingsRow.Action) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
+    private var gradients: Boolean = gradients
+
     override fun getItemCount(): Int = rows.size
+
+    /** Repaints the chips when the user flips the gradient setting. */
+    fun setGradients(value: Boolean) {
+        if (gradients == value) return
+        gradients = value
+        notifyDataSetChanged()
+    }
 
     /** Swaps the row model in place so scroll position survives a value change. */
     fun submit(newRows: List<SettingsRow>) {
@@ -66,7 +76,11 @@ class SettingsAdapter(
         fun bind(row: SettingsRow.Header) {
             title.text = row.title
             title.setTextColor(palette.accentSoft)
-            rule.setBackgroundColor(palette.hairline)
+            // Rule fades out to the right instead of stopping abruptly.
+            rule.background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(palette.hairline, Gradients.withAlpha(palette.accent2, 0.06f))
+            )
         }
     }
 
@@ -142,18 +156,32 @@ class SettingsAdapter(
     }
 
     private fun styleChip(chip: TextView, selected: Boolean) {
-        chip.background = GradientDrawable().apply {
-            cornerRadius = dp(9f).toFloat()
-            setColor(if (selected) palette.accent else 0x00000000)
-            setStroke(dp(1f), if (selected) palette.accent else palette.hairline)
+        val pair = Gradients.accentPair(palette, gradients)
+        val fill = if (selected) {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(pair[0], pair[1])
+            )
+        } else {
+            GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Gradients.withAlpha(palette.accent, 0.055f),
+                    Gradients.withAlpha(palette.accent, 0.015f)
+                )
+            )
         }
+        fill.cornerRadius = dp(10f).toFloat()
+        fill.setStroke(
+            dp(1f),
+            if (selected) Gradients.withAlpha(pair[1], 0.85f) else palette.hairline
+        )
+        chip.background = fill
         chip.setTextColor(if (selected) palette.backgroundBottom else palette.accentSoft)
     }
 
-    private fun withAlpha(color: Int, fraction: Float): Int {
-        val alpha = (fraction * 255f).toInt().coerceIn(0, 255)
-        return (color and 0x00FFFFFF) or (alpha shl 24)
-    }
+    private fun withAlpha(color: Int, fraction: Float): Int =
+        Gradients.withAlpha(color, fraction)
 
     private fun dp(value: Float): Int = (value * density).roundToInt()
 

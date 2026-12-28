@@ -1,9 +1,10 @@
 # Armora Launcher
 
 An ultra-lightweight Android home screen launcher: painted aurora wallpaper, an ambient
-particle layer, a floating glass taskbar, a companion character, and an app drawer that
-opens instantly. Five themes, four falling effects, drawer search, app long-press actions,
-and a real settings screen — all switchable in-app.
+particle layer, a scalloped analog clock over gradient typography, a floating glass
+taskbar, a companion character, and an app drawer that opens instantly. Five gradient
+themes, four falling effects, drawer search, app long-press actions, and a real settings
+screen — all switchable in-app.
 
 ![Home screen design mock](docs/design/home-mock.png)
 
@@ -20,8 +21,14 @@ and a real settings screen — all switchable in-app.
   backgrounded or the drawer is open.
 - **Glass taskbar** — a translucent pill with a hairline edge: the three most recently used
   apps, a divider, the drawer key and settings.
-- **Wordmark + glow clock** — tracked small caps between fading hairlines, thin clock with a
-  neon bloom, optional date row.
+- **Analog clock** (`AnalogClockView`) — the scalloped twelve-petal rosette from the
+  reference: a quadratic-curve silhouette filled with a vertical gradient, a gradient rim, a
+  hairline inner ring, twelve numerals and two gradient hands. Redraws on a five-second beat
+  and stops when detached.
+- **Gradient typography** (`GradientText`) — the wordmark, the digital time and the date are
+  filled with a vertical `accent → accent2` gradient plus a soft glow, rebuilt only on size or
+  theme change.
+- **Typographic wordmark** — tracked small caps between fading hairlines.
 - **Companion** — Armora (white-haired gothic figure with a katana) or Aetheron (chibi), or
   none. Transparent PNGs in `drawable-nodpi/`.
 - **Drawer** — a full-height liquid-glass sheet that opens all the way to the top, 4–7 column
@@ -29,9 +36,10 @@ and a real settings screen — all switchable in-app.
   and long-press actions (app info, uninstall).
 - **Liquid glass** — the sheet and the taskbar are [GlassDrawable]s: the blurred wallpaper
   sampled *in place* behind each panel (a `BitmapShader` with a local matrix, so the sheet
-  shows the wallpaper that is actually behind it), a dark tint, a specular sheen and a
-  hairline edge. The blur is a downscale plus three separable box-blur passes, computed once
-  per palette/size change and shared by both panels — never per frame.
+  shows the wallpaper that is actually behind it), a **gradient** tint, a specular sheen, an
+  accent catch-light along the top edge and a soft halo bleeding outside the panel. The blur
+  is a downscale plus three separable box-blur passes, computed once per palette/size change
+  and shared by both panels — never per frame.
 
 ### Themes
 
@@ -43,8 +51,11 @@ and a real settings screen — all switchable in-app.
 | Abyss | cyan |
 | Ember | amber |
 
-Themes swap every colour at runtime — panels are drawn with `GradientDrawable` in code rather
-than fixed `@color` references, because XML colours cannot change at runtime.
+Each preset is a full gradient palette, not a single accent: `accent` at the head and
+`accent2` at the tail feed the clock, the wordmark, the selected chips and the glass rim;
+`tintTop`/`tintBottom` feed the panel tint; `ribbons` feed the wallpaper. Themes swap every
+colour at runtime — panels are drawn with `GradientDrawable` and shaders in code rather than
+fixed `@color` references, because XML colours cannot change at runtime.
 
 ## Settings
 
@@ -54,9 +65,9 @@ you return home.
 
 | Section | Rows |
 |---|---|
-| **Appearance** | Theme (5 presets) · Background (painted aurora / system wallpaper) |
+| **Appearance** | Theme (5 presets) · Background (painted aurora / system wallpaper) · Colour intensity (soft / rich / vivid) · Gradient accents (on / off) |
 | **Motion** | Falling effect (stars / snow / petals / orbs / none) · Particle density (low / medium / high) |
-| **Home screen** | Companion (Armora / Aetheron / none) · Grid columns (4–7) · UI zoom (85 / 90 / 100 %) · 24-hour clock · Show date |
+| **Home screen** | Companion (Armora / Aetheron / none) · Clock face (both / digital / analog) · Grid columns (4–7) · UI zoom (85 / 90 / 100 %) · 24-hour clock · Show date |
 | **Advanced** | Apply theme as wallpaper · System theme and VHD images (explainer) · About (version) · Reset to defaults |
 
 Reset asks for confirmation and wipes the whole preference file, so it restores the real
@@ -70,6 +81,8 @@ The UI is built on two resource files, not ad-hoc numbers:
   (`text_caption` 8 sp … `text_display` 46 sp), plus `row_height` and `icon_action`.
 - `values/styles.xml` — `Text.Wordmark`, `Text.Section`, `Text.RowTitle`, `Text.RowSubtitle`,
   `Text.Caption`.
+- `Gradients` (Kotlin) — the one place that knows how the two accent stops become shaders,
+  chips, rims and alpha. Every custom view asks it; nothing hard-codes a blend.
 
 Screens are `<include>`-free and hand-composed, but every margin, size and letter-spacing in
 them comes from those scales. Settings itself is data-driven: `SettingsRow` is a sealed class
@@ -103,6 +116,10 @@ This is the part that matters on an emulator or a cheap device:
    app list survive it.
 7. **Glass is pre-blurred, not per-frame.** One ~200 KB blurred copy of the wallpaper backs
    both panels; the shader matrix means no per-panel capture or blur.
+8. **Shaders are built on size, not on draw.** The clock's rosette path, its rim/face
+   gradients, the numeral positions and every glass gradient are computed in
+   `onSizeChanged`/`onBoundsChange`; a redraw allocates nothing and the clock only wakes five
+   times a minute.
 
 ## System theme, wallpapers and "the VHD files"
 
@@ -166,6 +183,9 @@ more needs root or an edited image.
   taskbar and the drawer overlay.
 - `AuroraView` / `ParticleView` — the wallpaper and the ambient particles; both plain `View`
   subclasses with no libraries.
+- `AnalogClockView` — the scalloped analog face: cached rosette path, cached shaders, hands
+  redrawn on a five-second beat.
+- `GradientText` + `Gradients` — gradient-filled text and the shared colour maths.
 - `AppAdapter` — RecyclerView adapter for the icon grid: staggered entrance animation capped so
   long lists do not feel slow, in-place label filtering for the search field, and long-press
   callbacks.
@@ -198,7 +218,7 @@ flat vector at `res/mipmap/ic_launcher.xml`.
    ```bash
    adb install -r app-debug.apk
    ```
-3. Pushing a tag (`git tag v2.2 && git push origin v2.2`) additionally publishes a GitHub
+3. Pushing a tag (`git tag v2.3 && git push origin v2.3`) additionally publishes a GitHub
    Release with the APK attached.
 
 The workflow installs JDK 17 and the Android SDK, then runs `./gradlew assembleDebug` with the
@@ -234,7 +254,10 @@ For a signed release build, run `./gradlew assembleRelease` after adding a signi
 
 ## Easy things to customize next
 
-- **Palette**: `ThemePreset.palette()` in `Prefs.kt` — each preset is one `Palette` object.
+- **Palette**: `ThemePreset.palette()` in `Prefs.kt` — each preset is one `Palette` object:
+  two accent stops, two glass tints, six ribbons and a glow.
+- **Clock**: `AnalogClockView` — `PETALS`, the valley/control radii, `TICK_MS`, and the hand
+  lengths as fractions of the face radius.
 - **Aurora shape**: the `RIBBONS` table at the bottom of `AuroraView` (baseline height, diagonal
   slope, wave amplitude, stroke thickness in dp, bend direction).
 - **Particle look**: the per-kind branches in `ParticleView.drawParticle`, counts in the

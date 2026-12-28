@@ -33,6 +33,10 @@
     <string name="title_companion">Companion</string>
     <string name="title_columns">Grid columns</string>
     <string name="title_zoom">UI zoom</string>
+    <string name="title_clock_face">Clock face</string>
+    <string name="title_intensity">Colour intensity</string>
+    <string name="title_gradients">Gradient accents</string>
+    <string name="subtitle_gradients">Blend accent colours into gradient fills</string>
     <string name="title_clock24">24-hour clock</string>
     <string name="subtitle_clock24">Show 13:00 instead of 1:00 PM</string>
     <string name="title_show_date">Show date</string>

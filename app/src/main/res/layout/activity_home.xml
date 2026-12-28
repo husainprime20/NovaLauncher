@@ -30,7 +30,7 @@
             android:layout_height="1dp"
             android:background="@drawable/divider_fade" />
 
-        <TextView
+        <com.armora.launcher.GradientText
             android:id="@+id/wordmark"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -50,25 +50,32 @@
             android:rotation="180" />
     </LinearLayout>
 
+    <!-- Analog rosette, then the gradient digital time and the date. -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="108dp"
+        android:layout_marginTop="96dp"
         android:gravity="center_horizontal"
         android:orientation="vertical">
 
-        <TextView
+        <com.armora.launcher.AnalogClockView
+            android:id="@+id/analogClock"
+            android:layout_width="164dp"
+            android:layout_height="164dp" />
+
+        <com.armora.launcher.GradientText
             android:id="@+id/clockText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
             android:fontFamily="sans-serif-thin"
             android:includeFontPadding="false"
             android:letterSpacing="-0.03"
             android:textColor="@color/text_primary"
-            android:textSize="46sp" />
+            android:textSize="@dimen/text_display" />
 
-        <TextView
+        <com.armora.launcher.GradientText
             android:id="@+id/dateText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -76,7 +83,7 @@
             android:letterSpacing="0.22"
             android:textAllCaps="true"
             android:textColor="@color/text_dim"
-            android:textSize="8sp" />
+            android:textSize="@dimen/text_caption" />
     </LinearLayout>
 
     <!-- Companion character, above the taskbar. -->

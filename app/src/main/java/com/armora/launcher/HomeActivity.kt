@@ -58,9 +58,10 @@ class HomeActivity : AppCompatActivity() {
 
     private lateinit var aurora: AuroraView
     private lateinit var particles: ParticleView
-    private lateinit var clockText: TextView
-    private lateinit var dateText: TextView
-    private lateinit var wordmark: TextView
+    private lateinit var analogClock: AnalogClockView
+    private lateinit var clockText: GradientText
+    private lateinit var dateText: GradientText
+    private lateinit var wordmark: GradientText
     private lateinit var companion: ImageView
     private lateinit var dock: LinearLayout
     private lateinit var dockApps: LinearLayout
@@ -148,6 +149,7 @@ class HomeActivity : AppCompatActivity() {
 
         aurora = findViewById(R.id.aurora)
         particles = findViewById(R.id.particles)
+        analogClock = findViewById(R.id.analogClock)
         clockText = findViewById(R.id.clockText)
         dateText = findViewById(R.id.dateText)
         wordmark = findViewById(R.id.wordmark)
@@ -240,11 +242,23 @@ class HomeActivity : AppCompatActivity() {
         aurora.setPalette(palette)
         particles.setEffect(Prefs.effect(this), Prefs.density(this), palette.particle)
 
-        clockText.setTextColor(palette.accent)
-        clockText.setShadowLayer(dp(18f).toFloat(), 0f, 0f, palette.glow)
-        dateText.setTextColor(palette.accentSoft)
+        val gradients = Prefs.gradients(this)
+        val stops = Gradients.accentPair(palette, gradients)
+
+        clockText.setStops(stops[0], stops[1])
+        clockText.setGlow(palette.glow, dp(18f).toFloat())
+        dateText.setStops(palette.accentSoft, Gradients.blend(palette.accentSoft, palette.accent2, 0.55f))
+        wordmark.setStops(stops[0], stops[1])
+        wordmark.setGlow(Gradients.withAlpha(palette.accent, 0.30f), dp(10f).toFloat())
+
+        // Clock faces: analog rosette, digital time, or both.
+        val style = Prefs.clockStyle(this)
+        analogClock.visibility = if (style == ClockStyle.DIGITAL) View.GONE else View.VISIBLE
+        clockText.visibility = if (style == ClockStyle.ANALOG) View.GONE else View.VISIBLE
+        analogClock.setPalette(palette, gradients)
         dateText.visibility = if (Prefs.showDate(this)) View.VISIBLE else View.GONE
-        wordmark.setTextColor(palette.accent)
+
+        aurora.setIntensity(Prefs.intensity(this).scale)
 
         scrim.setBackgroundColor(SCRIM_COLOR)
         dockDivider.setBackgroundColor(palette.hairline)
@@ -293,24 +307,38 @@ class HomeActivity : AppCompatActivity() {
      */
     private fun refreshGlass(force: Boolean = false) {
         val metrics = resources.displayMetrics
-        val signature = "${palette.name}:${Prefs.background(this)}:${metrics.widthPixels}x${metrics.heightPixels}"
+        val signature = "${palette.name}:${Prefs.background(this)}:${Prefs.intensity(this)}:" +
+            "${metrics.widthPixels}x${metrics.heightPixels}"
         if (!force && signature == glassSignature && sheet.background != null) return
 
         val blurred = aurora.blurredSnapshot() ?: return
         glassSignature = signature
 
-        val rgb = palette.panel and 0x00FFFFFF
-        val sheetTint = rgb or 0xB4000000.toInt()
-        val dockTint = rgb or 0xA6000000.toInt()
         val radius = dp(26f).toFloat()
 
         sheet.background = GlassDrawable(
-            blurred, metrics.widthPixels, metrics.heightPixels,
-            sheetTint, palette.hairline, radius, topOnly = true, density = metrics.density
+            backdrop = blurred,
+            screenWidth = metrics.widthPixels,
+            screenHeight = metrics.heightPixels,
+            tintTop = Gradients.withAlpha(palette.tintTop, 0.74f),
+            tintBottom = Gradients.withAlpha(palette.tintBottom, 0.66f),
+            border = palette.hairline,
+            glow = Gradients.withAlpha(palette.accent2, 0.22f),
+            radius = radius,
+            topOnly = true,
+            density = metrics.density
         )
         dock.background = GlassDrawable(
-            blurred, metrics.widthPixels, metrics.heightPixels,
-            dockTint, palette.hairline, dp(22f).toFloat(), topOnly = false, density = metrics.density
+            backdrop = blurred,
+            screenWidth = metrics.widthPixels,
+            screenHeight = metrics.heightPixels,
+            tintTop = Gradients.withAlpha(palette.tintTop, 0.70f),
+            tintBottom = Gradients.withAlpha(palette.tintBottom, 0.60f),
+            border = palette.hairline,
+            glow = Gradients.withAlpha(palette.accent2, 0.26f),
+            radius = dp(22f).toFloat(),
+            topOnly = false,
+            density = metrics.density
         )
     }
 
@@ -563,10 +591,8 @@ class HomeActivity : AppCompatActivity() {
         packageReceiverRegistered = false
     }
 
-    private fun withAlpha(color: Int, fraction: Float): Int {
-        val alpha = (fraction * 255f).roundToInt().coerceIn(0, 255)
-        return (color and 0x00FFFFFF) or (alpha shl 24)
-    }
+    private fun withAlpha(color: Int, fraction: Float): Int =
+        Gradients.withAlpha(color, fraction)
 
     // --------------------------------------------------------------------- clock
 

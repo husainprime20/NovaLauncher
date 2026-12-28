@@ -27,6 +27,20 @@ enum class BackgroundSource(val label: String) {
     SYSTEM("System")
 }
 
+/** Which clock the home screen shows. */
+enum class ClockStyle(val label: String) {
+    BOTH("Both"),
+    DIGITAL("Digital"),
+    ANALOG("Analog")
+}
+
+/** How saturated the wallpaper ribbons are. */
+enum class ColorIntensity(val label: String, val scale: Float) {
+    SOFT("Soft", 0.62f),
+    RICH("Rich", 1f),
+    VIVID("Vivid", 1.38f)
+}
+
 /** The character in the corner. (Not named `Companion`: that is a reserved Kotlin name.) */
 enum class Mascot(val label: String) {
     ARMORA("Armora"),
@@ -45,10 +59,15 @@ data class Palette(
     val backgroundBottom: Int,
     val bloom: Int,
     val ribbons: List<Int>,
+    /** Head of every accent gradient (wordmark, clock, selected chips). */
     val accent: Int,
+    /** Tail of that gradient. Gradients are `accent -> accent2`. */
+    val accent2: Int,
     val accentSoft: Int,
     val hairline: Int,
-    val panel: Int,
+    /** Glass tint, top and bottom, so panels fade instead of sitting flat. */
+    val tintTop: Int,
+    val tintBottom: Int,
     val particle: Int,
     val glow: Int
 )
@@ -60,14 +79,16 @@ fun ThemePreset.palette(): Palette = when (this) {
         backgroundBottom = 0xFF05060A.toInt(),
         bloom = 0x33C9D3E6,
         ribbons = listOf(
-            0x40E6ECF7.toInt(), 0x33B9C2D6.toInt(), 0x2BFFFFFF,
-            0x2493A0B5.toInt(), 0x1EDCE3F0
+            0x5CE6ECF7.toInt(), 0x4DB9C2D6.toInt(), 0x3BFFFFFF,
+            0x3393A0B5.toInt(), 0x2BDCE3F0, 0x24AFC4E0
         ),
-        accent = 0xFFF2F5FA.toInt(),
-        accentSoft = 0xFF9AA3B5.toInt(),
+        accent = 0xFFF4F7FF.toInt(),
+        accent2 = 0xFF9FB6D6.toInt(),
+        accentSoft = 0xFF93A0B4.toInt(),
         hairline = 0x4DF2F5FA,
-        panel = 0xE60B0D14.toInt(),
-        particle = 0xFFF2F5FA.toInt(),
+        tintTop = 0xE00D1220.toInt(),
+        tintBottom = 0xD9060A12.toInt(),
+        particle = 0xFFEAF1FF.toInt(),
         glow = 0x66C9D3E6
     )
 
@@ -75,68 +96,76 @@ fun ThemePreset.palette(): Palette = when (this) {
         name = label,
         backgroundTop = 0xFF1A1030.toInt(),
         backgroundBottom = 0xFF050309.toInt(),
-        bloom = 0x30B98CFF,
+        bloom = 0x3DB98CFF,
         ribbons = listOf(
             0xB38B5CF6.toInt(), 0x8F7C3AED.toInt(), 0x99C084FC.toInt(),
-            0x8B6D28D9.toInt(), 0x66933EA8.toInt()
+            0x8B6D28D9.toInt(), 0x66933EA8.toInt(), 0x4D7C3AED.toInt()
         ),
-        accent = 0xFFE3CCFF.toInt(),
+        accent = 0xFFF1E4FF.toInt(),
+        accent2 = 0xFF8B5CF6.toInt(),
         accentSoft = 0xFFA99BC4.toInt(),
-        hairline = 0x59A47CFF,
-        panel = 0xE60F0A1E.toInt(),
+        hairline = 0x66A47CFF,
+        tintTop = 0xE0120A2A.toInt(),
+        tintBottom = 0xD9050310.toInt(),
         particle = 0xFFEBE4FF.toInt(),
-        glow = 0x66B98CFF
+        glow = 0x7AB98CFF
     )
 
     ThemePreset.SAKURA -> Palette(
         name = label,
         backgroundTop = 0xFF1C0F17.toInt(),
         backgroundBottom = 0xFF0A0508.toInt(),
-        bloom = 0x33FFB7D5,
+        bloom = 0x3DFFB7D5,
         ribbons = listOf(
             0x99FFB7D5.toInt(), 0x80FF8FB8.toInt(), 0x73FFDCE9,
-            0x66E07AA8.toInt(), 0x55FFC9DC
+            0x66E07AA8.toInt(), 0x55FFC9DC, 0x40FF9EC4
         ),
-        accent = 0xFFFFE6F0.toInt(),
+        accent = 0xFFFFF0F6.toInt(),
+        accent2 = 0xFFFF7FB4.toInt(),
         accentSoft = 0xFFC79AAB.toInt(),
-        hairline = 0x4DFFB7D5,
-        panel = 0xE6180D14.toInt(),
+        hairline = 0x66FFB7D5,
+        tintTop = 0xE01C0F1A.toInt(),
+        tintBottom = 0xD9090409.toInt(),
         particle = 0xFFFFC9DC.toInt(),
-        glow = 0x66FFB7D5
+        glow = 0x7AFFB7D5
     )
 
     ThemePreset.ABYSS -> Palette(
         name = label,
         backgroundTop = 0xFF04121A.toInt(),
         backgroundBottom = 0xFF02070A.toInt(),
-        bloom = 0x3367E8F9,
+        bloom = 0x3D67E8F9,
         ribbons = listOf(
             0x9922D3EE.toInt(), 0x8006B6D4.toInt(), 0x73A5F3FC.toInt(),
-            0x660891B2.toInt(), 0x5589E5F5.toInt()
+            0x660891B2.toInt(), 0x5589E5F5.toInt(), 0x4022D3EE
         ),
-        accent = 0xFFD6FBFF.toInt(),
+        accent = 0xFFE4FDFF.toInt(),
+        accent2 = 0xFF22D3EE.toInt(),
         accentSoft = 0xFF7FB6C2.toInt(),
-        hairline = 0x4D67E8F9,
-        panel = 0xE6030D12.toInt(),
+        hairline = 0x6667E8F9,
+        tintTop = 0xE0041620.toInt(),
+        tintBottom = 0xD902060A.toInt(),
         particle = 0xFFB8F4FF.toInt(),
-        glow = 0x6667E8F9
+        glow = 0x7A67E8F9
     )
 
     ThemePreset.EMBER -> Palette(
         name = label,
         backgroundTop = 0xFF1A0E08.toInt(),
         backgroundBottom = 0xFF0A0503.toInt(),
-        bloom = 0x33FFB067,
+        bloom = 0x3DFFB067,
         ribbons = listOf(
             0x99FB923C.toInt(), 0x80F97316.toInt(), 0x73FDBA74.toInt(),
-            0x66C2410C.toInt(), 0x55FED7AA
+            0x66C2410C.toInt(), 0x55FED7AA, 0x40FB923C
         ),
-        accent = 0xFFFFEADC.toInt(),
+        accent = 0xFFFFF3E8.toInt(),
+        accent2 = 0xFFFB923C.toInt(),
         accentSoft = 0xFFC2A184.toInt(),
-        hairline = 0x4DFFB067,
-        panel = 0xE6150C07.toInt(),
+        hairline = 0x66FFB067,
+        tintTop = 0xE01D1008.toInt(),
+        tintBottom = 0xD90B0503.toInt(),
         particle = 0xFFFFCE9E.toInt(),
-        glow = 0x66FFB067
+        glow = 0x7AFFB067
     )
 }
 
@@ -163,6 +192,9 @@ object Prefs {
     private const val KEY_SHOW_DATE = "show_date"
     private const val KEY_SCALE = "ui_scale"
     private const val KEY_BACKGROUND = "background"
+    private const val KEY_CLOCK_STYLE = "clock_style"
+    private const val KEY_GRADIENTS = "gradients"
+    private const val KEY_INTENSITY = "intensity"
 
     const val DENSITY_LOW = 0
     const val DENSITY_MEDIUM = 1
@@ -226,6 +258,25 @@ object Prefs {
             .putFloat(KEY_SCALE, value.coerceIn(MIN_SCALE, MAX_SCALE))
             .apply()
     }
+
+    fun clockStyle(context: Context): ClockStyle =
+        readEnum(context, KEY_CLOCK_STYLE, ClockStyle.BOTH)
+
+    fun setClockStyle(context: Context, value: ClockStyle) =
+        write(context, KEY_CLOCK_STYLE, value.name)
+
+    /** Gradient accents everywhere (accent -> accent2) versus flat accent colour. */
+    fun gradients(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_GRADIENTS, true)
+
+    fun setGradients(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean(KEY_GRADIENTS, value).apply()
+
+    fun intensity(context: Context): ColorIntensity =
+        readEnum(context, KEY_INTENSITY, ColorIntensity.RICH)
+
+    fun setIntensity(context: Context, value: ColorIntensity) =
+        write(context, KEY_INTENSITY, value.name)
 
     fun background(context: Context): BackgroundSource =
         readEnum(context, KEY_BACKGROUND, BackgroundSource.AURORA)
