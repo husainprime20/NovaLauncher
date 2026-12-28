@@ -62,7 +62,9 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: desktop-screenshot
-          path: tools/imagetool/tests/gui-screenshot.png
+          path: |
+            tools/imagetool/tests/gui-screenshot.png
+            tools/imagetool/tests/gui-error.txt
           if-no-files-found: warn
 
   windows-exe:

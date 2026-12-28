@@ -27,7 +27,7 @@ def check(name, condition, detail=""):
     if condition:
         print(f"  ok   {name}")
     else:
-        failures.append(name)
+        failures.append(f"{name} {detail}".strip())
         print(f"  FAIL {name} {detail}")
 
 
@@ -81,12 +81,16 @@ def main():
     shot = os.path.join(HERE, "gui-screenshot.png")
     app.processEvents()
     pixmap = window.grab()
-    check("screenshot captured", not pixmap.isNull())
-    pixmap.save(shot)
+    if pixmap.isNull():
+        print("  note: this Qt platform cannot grab a pixmap; skipping the screenshot")
+    else:
+        check("screenshot captured", pixmap.save(shot))
 
     window.session.close()
     print("screenshot:", shot)
     if failures:
+        for name in failures:
+            print(f"::error title=GUI check failed::{name}")
         print("FAILED:", ", ".join(failures))
         return 1
     print("gui smoke test passed")
@@ -94,4 +98,15 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    except Exception:
+        import traceback
+        detail = traceback.format_exc()
+        print(detail)
+        with open(os.path.join(HERE, "gui-error.txt"), "w") as handle:
+            handle.write(detail)
+        first = detail.strip().splitlines()[-1]
+        print(f"::error title=GUI smoke test crashed::{first}")
+        code = 1
+    sys.exit(code)

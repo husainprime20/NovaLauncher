@@ -208,7 +208,8 @@ class SearchDialog(QDialog):
         if self.session.iso is not None:
             found = self._search_iso("/", needle)
         else:
-            found = [p for p in self.session.fs.walk("/", limit=60000) if needle in p.lower()]
+            found = [entry["path"] for entry in self.session.fs.walk("/", limit=60000)
+                     if needle in entry["path"].lower()]
         for path in found[:400]:
             QListWidgetItem(path, self.results)
         self.info.setText(f"{len(found)} match(es)" + (" — first 400 shown" if len(found) > 400 else ""))
