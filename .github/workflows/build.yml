@@ -113,8 +113,57 @@ jobs:
           ls -lh "$APK"
           echo "sha256: $(sha256sum "$APK" | cut -d' ' -f1)"
 
+      - name: Verify APK
+        run: |
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          AAPT2=$(ls "$SDK"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
+
+          if [ -z "$AAPT2" ] || [ ! -x "$AAPT2" ]; then
+            echo "::warning::aapt2 not available; skipping APK inspection."
+            exit 0
+          fi
+
+          BADGING=$("$AAPT2" dump badging "$APK")
+          echo "$BADGING"
+
+          fail=0
+          check() {
+            if echo "$BADGING" | grep -q "$1"; then
+              echo "::notice title=APK check passed::$2"
+            else
+              echo "::error title=APK check FAILED::$2"
+              fail=1
+            fi
+          }
+          check "package: name='com.litelauncher'" "package id is com.litelauncher"
+          check "sdkVersion:'24'" "minSdk is 24"
+          check "targetSdkVersion:'34'" "targetSdk is 34"
+          check "launchable-activity" "has a launchable activity"
+
+          # A launcher is only usable if the HOME category survived the merge.
+          if "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml \
+               | grep -q "android.intent.category.HOME"; then
+            echo "::notice title=APK check passed::HOME intent category is declared"
+          else
+            echo "::error title=APK check FAILED::HOME intent category missing - not a launcher"
+            fail=1
+          fi
+
+          if unzip -l "$APK" | grep -q "classes.dex"; then
+            echo "::notice title=APK check passed::classes.dex present (code is compiled in)"
+          else
+            echo "::error title=APK check FAILED::no classes.dex in APK"
+            fail=1
+          fi
+
+          echo "$BADGING" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|launchable-activity)" \
+            | while IFS= read -r line; do echo "::notice title=APK badging::$line"; done
+
+          exit "$fail"
+
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: LiteLauncher-debug-apk
           path: app/build/outputs/apk/debug/*.apk
