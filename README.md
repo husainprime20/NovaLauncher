@@ -23,8 +23,13 @@ opens instantly. Five themes, four falling effects, all switchable in-app.
   neon bloom, optional date row.
 - **Companion** — Armora (white-haired gothic figure with a katana) or Aetheron (chibi), or
   none. Transparent PNGs in `drawable-nodpi/`.
-- **Drawer** — a glass sheet with rounded top corners over a dimmed scrim, 4–7 column grid,
-  staggered fade-and-rise entrance.
+- **Drawer** — a full-height liquid-glass sheet that opens all the way to the top, 4–7 column
+  grid, staggered fade-and-rise entrance.
+- **Liquid glass** — the sheet and the taskbar are [GlassDrawable]s: the blurred wallpaper
+  sampled *in place* behind each panel (a `BitmapShader` with a local matrix, so the sheet
+  shows the wallpaper that is actually behind it), a dark tint, a specular sheen and a
+  hairline edge. The blur is a downscale plus three separable box-blur passes, computed once
+  per palette/size change and shared by both panels — never per frame.
 
 ### Themes
 
@@ -44,6 +49,10 @@ than fixed `@color` references, because XML colours cannot change at runtime.
 Open the gear in the taskbar. Everything applies the moment you return home:
 
 - **Theme** — the five presets above
+- **Background** — painted aurora, or the device's own wallpaper (blurred under the glass)
+- **Apply theme as wallpaper** — renders the current palette and pushes it to the system
+- **UI zoom** — 85% / 90% / 100%, applied by scaling the display density so *every* dp and sp
+  in the app shrinks together
 - **Falling effect** — stars / snow / petals / orbs / none
 - **Density** — low / medium / high particle count
 - **Companion** — Armora / Aetheron / none
@@ -72,6 +81,19 @@ This is the part that matters on an emulator or a cheap device:
    blitted; blurred ribbons are never rasterised per frame.
 6. **Rotation is handled in place** (`configChanges`), so the wallpaper bitmap and the loaded
    app list survive it.
+7. **Glass is pre-blurred, not per-frame.** One ~200 KB blurred copy of the wallpaper backs
+   both panels; the shader matrix means no per-panel capture or blur.
+
+## System theme and wallpaper
+
+A launcher cannot change the system theme: dark mode, accent colour and the status bar live in
+`Settings.Secure` / overlay packages that require **root or ADB** (`WRITE_SECURE_SETTINGS`).
+What it *can* do, and does:
+
+- **Apply theme as wallpaper** — pushes the rendered palette to `WallpaperManager`
+  (`SET_WALLPAPER` is a normal permission, no prompt).
+- **Read the system wallpaper** — the "System" background option paints the real wallpaper,
+  and the glass panels blur it like any other backdrop.
 
 ## Why it's "ultra-lite"
 
@@ -97,6 +119,7 @@ This is the part that matters on an emulator or a cheap device:
   newest first), falling back to the first few installed apps on a fresh install.
 - `Prefs` + `ThemePreset.palette()` — every setting and every colour, in one place.
 - `SettingsActivity` — settings built from choice chips styled with the live palette.
+- `GlassDrawable` + `Blur` — the frosted-glass panels and the box blur behind them.
 
 ## Compatibility
 

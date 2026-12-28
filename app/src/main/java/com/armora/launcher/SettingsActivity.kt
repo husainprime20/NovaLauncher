@@ -1,28 +1,42 @@
 package com.armora.launcher
 
+import android.app.WallpaperManager
+import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * Settings, built from three primitives: a section label, a row of choice chips,
- * and an action row. Everything is generated in code so the chips can be styled
- * with the live [Palette] instead of a static drawable.
+ * Settings, built from three primitives: a section label, a row of choice chips, and
+ * an action row. Everything is generated in code so the chips can be styled with the
+ * live [Palette] instead of a static drawable.
  */
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var container: LinearLayout
     private var palette: Palette = ThemePreset.ARMORA.palette()
+    private var appliedScale = 1f
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Prefs.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
 
+        appliedScale = Prefs.uiScale(this)
         palette = Prefs.theme(this).palette()
         container = findViewById(R.id.settingsContainer)
 
@@ -48,13 +62,25 @@ class SettingsActivity : AppCompatActivity() {
             selected = Prefs.theme(this).ordinal,
             onSelect = { index ->
                 Prefs.setTheme(this, ThemePreset.values()[index])
-                // The palette drives every colour on this screen, so rebuild it.
                 palette = Prefs.theme(this).palette()
                 findViewById<TextView>(R.id.settingsTitle).setTextColor(palette.accent)
                 findViewById<TextView>(R.id.settingsDone).setTextColor(palette.accent)
                 buildRows()
             }
         )
+
+        // ---- background source
+        section(getString(R.string.pref_background))
+        choice(
+            options = BackgroundSource.values().map { it.label },
+            selected = Prefs.background(this).ordinal,
+            onSelect = { index ->
+                Prefs.setBackground(this, BackgroundSource.values()[index])
+                buildRows()
+            }
+        )
+
+        action(getString(R.string.action_apply_wallpaper)) { applyThemeAsWallpaper() }
 
         // ---- falling effect
         section(getString(R.string.pref_effect))
@@ -104,6 +130,24 @@ class SettingsActivity : AppCompatActivity() {
             }
         )
 
+        // ---- zoom
+        section(getString(R.string.pref_scale))
+        val scales = listOf(0.85f, 0.9f, 1.0f)
+        val selectedScale = scales.indexOfFirst { kotlin.math.abs(it - Prefs.uiScale(this)) < 0.01f }
+        choice(
+            options = listOf(
+                getString(R.string.scale_85),
+                getString(R.string.scale_90),
+                getString(R.string.scale_100)
+            ),
+            selected = if (selectedScale >= 0) selectedScale else 1,
+            onSelect = { index ->
+                Prefs.setUiScale(this, scales[index])
+                // Density is baked into the context, so the screen must be rebuilt.
+                recreate()
+            }
+        )
+
         // ---- clock
         section(getString(R.string.pref_clock))
         choice(
@@ -125,33 +169,53 @@ class SettingsActivity : AppCompatActivity() {
             }
         )
 
-        // ---- reset
+        // ---- reset + note
         section("")
-        val reset = TextView(this).apply {
-            text = getString(R.string.reset_defaults)
-            textSize = 10f
-            letterSpacing = 0.18f
-            gravity = Gravity.CENTER
-            isClickable = true
-            isFocusable = true
-            setPadding(dp(6f), dp(12f), dp(6f), dp(12f))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            background = GradientDrawable().apply {
-                cornerRadius = dp(9f).toFloat()
-                setColor(0x00000000)
-                setStroke(dp(1f), palette.hairline)
-            }
-            setTextColor(palette.accentSoft)
-            setOnClickListener {
-                Prefs.reset(this@SettingsActivity)
-                palette = Prefs.theme(this@SettingsActivity).palette()
-                buildRows()
-            }
+        action(getString(R.string.reset_defaults)) {
+            Prefs.reset(this@SettingsActivity)
+            recreate()
         }
-        container.addView(reset)
+        note(getString(R.string.system_note))
+    }
+
+    /**
+     * Renders the current palette off-screen with the same [AuroraView] that paints
+     * the home screen, and pushes the result to the system wallpaper.
+     */
+    private fun applyThemeAsWallpaper() {
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels.coerceAtLeast(1)
+        val height = metrics.heightPixels.coerceAtLeast(1)
+
+        val renderer = AuroraView(this)
+        renderer.setPalette(Prefs.theme(this).palette())
+        renderer.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+        )
+        renderer.layout(0, 0, width, height)
+
+        val bitmap = renderer.snapshot()
+        if (bitmap == null) {
+            Toast.makeText(this, R.string.wallpaper_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        lifecycleScope.launch {
+            val applied = withContext(Dispatchers.IO) {
+                try {
+                    WallpaperManager.getInstance(this@SettingsActivity).setBitmap(bitmap)
+                    true
+                } catch (t: Throwable) {
+                    false
+                }
+            }
+            Toast.makeText(
+                this@SettingsActivity,
+                if (applied) R.string.wallpaper_applied else R.string.wallpaper_failed,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     private fun section(title: String) {
@@ -191,6 +255,41 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         container.addView(row)
+    }
+
+    private fun action(label: String, onClick: () -> Unit) {
+        val button = TextView(this).apply {
+            text = label
+            textSize = 9.5f
+            letterSpacing = 0.18f
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(6f), dp(12f), dp(6f), dp(12f))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8f) }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(9f).toFloat()
+                setColor(0x00000000)
+                setStroke(dp(1f), palette.hairline)
+            }
+            setTextColor(palette.accent)
+            setOnClickListener { onClick() }
+        }
+        container.addView(button)
+    }
+
+    private fun note(text: String) {
+        val label = TextView(this).apply {
+            this.text = text
+            textSize = 8.5f
+            setTextColor(palette.accentSoft)
+            alpha = 0.75f
+            setPadding(0, dp(16f), 0, dp(8f))
+        }
+        container.addView(label)
     }
 
     private fun styleChip(chip: TextView, selected: Boolean) {

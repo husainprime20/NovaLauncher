@@ -26,4 +26,13 @@
     <string name="show">Show</string>
     <string name="hide">Hide</string>
     <string name="reset_defaults">RESET TO DEFAULTS</string>
+    <string name="pref_scale">UI ZOOM</string>
+    <string name="scale_85">85%</string>
+    <string name="scale_90">90%</string>
+    <string name="scale_100">100%</string>
+    <string name="pref_background">BACKGROUND</string>
+    <string name="action_apply_wallpaper">APPLY THEME AS WALLPAPER</string>
+    <string name="wallpaper_applied">Wallpaper applied</string>
+    <string name="wallpaper_failed">Couldn't set the wallpaper</string>
+    <string name="system_note">System dark mode and accent colours need root or ADB — a launcher cannot change them. The wallpaper can be set from here.</string>
 </resources>

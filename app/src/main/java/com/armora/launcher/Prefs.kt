@@ -1,6 +1,7 @@
 package com.armora.launcher
 
 import android.content.Context
+import android.content.res.Configuration
 
 /** Colour presets for the whole shell. */
 enum class ThemePreset(val label: String) {
@@ -18,6 +19,12 @@ enum class EffectKind(val label: String) {
     PETALS("Petals"),
     ORBS("Orbs"),
     NONE("None")
+}
+
+/** What the wallpaper is. */
+enum class BackgroundSource(val label: String) {
+    AURORA("Aurora"),
+    SYSTEM("System")
 }
 
 /** The character in the corner. (Not named `Companion`: that is a reserved Kotlin name.) */
@@ -143,6 +150,10 @@ object Prefs {
 
     private const val FILE = "armora_settings"
 
+    private const val DEFAULT_SCALE = 0.9f
+    private const val MIN_SCALE = 0.80f
+    private const val MAX_SCALE = 1.05f
+
     private const val KEY_THEME = "theme"
     private const val KEY_EFFECT = "effect"
     private const val KEY_DENSITY = "density"
@@ -150,6 +161,8 @@ object Prefs {
     private const val KEY_COLUMNS = "columns"
     private const val KEY_CLOCK_24H = "clock_24h"
     private const val KEY_SHOW_DATE = "show_date"
+    private const val KEY_SCALE = "ui_scale"
+    private const val KEY_BACKGROUND = "background"
 
     const val DENSITY_LOW = 0
     const val DENSITY_MEDIUM = 1
@@ -199,6 +212,42 @@ object Prefs {
 
     fun setShowDate(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean(KEY_SHOW_DATE, value).apply()
+
+    /**
+     * Global UI zoom, applied by scaling the display density in [wrap]. 0.9 means
+     * every dp and sp in the app renders at 90% — one number instead of editing
+     * forty dimens.
+     */
+    fun uiScale(context: Context): Float =
+        prefs(context).getFloat(KEY_SCALE, DEFAULT_SCALE).coerceIn(MIN_SCALE, MAX_SCALE)
+
+    fun setUiScale(context: Context, value: Float) {
+        prefs(context).edit()
+            .putFloat(KEY_SCALE, value.coerceIn(MIN_SCALE, MAX_SCALE))
+            .apply()
+    }
+
+    fun background(context: Context): BackgroundSource =
+        readEnum(context, KEY_BACKGROUND, BackgroundSource.AURORA)
+
+    fun setBackground(context: Context, value: BackgroundSource) =
+        write(context, KEY_BACKGROUND, value.name)
+
+    /**
+     * Returns [base] with its density scaled by [uiScale]. Wrapping the activity
+     * context re-scales every dp and sp in the app, including XML dimensions.
+     */
+    fun wrap(base: Context): Context {
+        val scale = uiScale(base)
+        if (scale == 1f) return base
+        return try {
+            val config = Configuration(base.resources.configuration)
+            config.densityDpi = (config.densityDpi * scale).toInt()
+            base.createConfigurationContext(config)
+        } catch (t: Throwable) {
+            base
+        }
+    }
 
     /** Restores every setting to its default. */
     fun reset(context: Context) {

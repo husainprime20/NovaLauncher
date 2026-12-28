@@ -1,6 +1,10 @@
 package com.armora.launcher
 
+import android.app.WallpaperManager
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -18,10 +22,14 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -31,12 +39,11 @@ import kotlin.math.roundToInt
 /**
  * The home screen: wallpaper, clock, companion, taskbar and the app drawer.
  *
- * The drawer is an overlay view inside this window rather than a second activity.
- * That is the single biggest responsiveness win for a launcher — opening the
- * drawer costs one `visibility` flip and two short animations instead of a window
- * creation, a theme resolution, a layout pass and a fresh app-list query. The list
- * itself is cached by [AppRepository], so only the very first open waits on
- * PackageManager, and even then the sheet animates immediately.
+ * Two performance decisions shape this class:
+ *  - the drawer is an overlay view in this window, so opening it costs a visibility
+ *    flip and two short animations rather than an activity launch and an app query;
+ *  - the glass panels share one small pre-blurred copy of the wallpaper, produced
+ *    once per palette/size change, rather than blurring anything per frame.
  */
 class HomeActivity : AppCompatActivity() {
 
@@ -63,6 +70,8 @@ class HomeActivity : AppCompatActivity() {
     private var drawerOpen = false
     private var appsRequested = false
     private var use24Hour = true
+    private var appliedScale = 1f
+    private var glassSignature: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val format24 = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -71,7 +80,6 @@ class HomeActivity : AppCompatActivity() {
 
     private lateinit var backCallback: OnBackPressedCallback
 
-    /** Re-renders the clock, then realigns itself to the next minute boundary. */
     private val ticker = object : Runnable {
         override fun run() {
             renderClock()
@@ -106,9 +114,16 @@ class HomeActivity : AppCompatActivity() {
         })
     }
 
+    /** Applies the global UI zoom before anything is inflated. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Prefs.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
+
+        appliedScale = Prefs.uiScale(this)
 
         aurora = findViewById(R.id.aurora)
         particles = findViewById(R.id.particles)
@@ -130,7 +145,7 @@ class HomeActivity : AppCompatActivity() {
         emptyHint = findViewById(R.id.drawerEmpty)
 
         grid.setHasFixedSize(true)
-        grid.itemAnimator = null                 // entrance animation is per icon
+        grid.itemAnimator = null
         grid.setItemViewCacheSize(24)
         grid.recycledViewPool.setMaxRecycledViews(0, 24)
 
@@ -147,12 +162,27 @@ class HomeActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         scrim.setOnClickListener { closeDrawer() }
+        sheet.setOnClickListener { /* swallow taps so nothing launches behind the glass */ }
+
+        // The sheet is full-height; keep its header clear of the status bar.
+        ViewCompat.setOnApplyWindowInsetsListener(sheet) { view, insets ->
+            val top = insets.getInsets(WindowInsetsCompat.Type.systemBars()).top
+            view.setPadding(view.paddingLeft, top + dp(12f), view.paddingRight, view.paddingBottom)
+            insets
+        }
 
         renderClock()
     }
 
     override fun onResume() {
         super.onResume()
+
+        // A zoom change only takes effect through the context, so rebuild if it moved.
+        if (Prefs.uiScale(this) != appliedScale) {
+            recreate()
+            return
+        }
+
         applyPreferences()
         renderClock()
         scheduleNextTick()
@@ -168,7 +198,6 @@ class HomeActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- preferences
 
-    /** Re-applies every setting, so returning from settings re-themes in place. */
     private fun applyPreferences() {
         palette = Prefs.theme(this).palette()
         use24Hour = Prefs.clock24h(this)
@@ -182,10 +211,7 @@ class HomeActivity : AppCompatActivity() {
         dateText.visibility = if (Prefs.showDate(this)) View.VISIBLE else View.GONE
         wordmark.setTextColor(palette.accent)
 
-        dock.background = glass(palette, dp(22f).toFloat(), squareTop = false)
-        sheet.background = glass(palette, dp(26f).toFloat(), squareTop = true)
         scrim.setBackgroundColor(SCRIM_COLOR)
-
         dockDivider.setBackgroundColor(palette.hairline)
         sheetHandle.background = GradientDrawable().apply {
             cornerRadius = dp(2f).toFloat()
@@ -196,7 +222,6 @@ class HomeActivity : AppCompatActivity() {
         sheetLabel.setTextColor(palette.accentSoft)
         emptyHint.setTextColor(palette.accentSoft)
 
-        // Companion choice.
         when (Prefs.companion(this)) {
             Mascot.ARMORA -> {
                 companion.setImageResource(R.drawable.armora_mascot)
@@ -209,35 +234,86 @@ class HomeActivity : AppCompatActivity() {
             Mascot.NONE -> companion.visibility = View.GONE
         }
 
-        // Grid density.
         val columns = Prefs.columns(this)
         val manager = grid.layoutManager as? GridLayoutManager
         if (manager == null || manager.spanCount != columns) {
             grid.layoutManager = GridLayoutManager(this, columns)
         }
 
-        grid.adapter?.notifyDataSetChanged()
+        loadBackgroundSource()
+        refreshGlass()
     }
 
-    private fun glass(palette: Palette, radius: Float, squareTop: Boolean): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(palette.panel)
-            setStroke(dp(1f), palette.hairline)
-            if (squareTop) {
-                // Rounded top corners, square bottom: the sheet is anchored to the edge.
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            } else {
-                cornerRadius = radius
+    /**
+     * Liquid glass for the sheet and the dock: one blurred copy of the wallpaper,
+     * sampled in place by each panel.
+     */
+    private fun refreshGlass(force: Boolean = false) {
+        val metrics = resources.displayMetrics
+        val signature = "${palette.name}:${Prefs.background(this)}:${metrics.widthPixels}x${metrics.heightPixels}"
+        if (!force && signature == glassSignature && sheet.background != null) return
+
+        val blurred = aurora.blurredSnapshot() ?: return
+        glassSignature = signature
+
+        val rgb = palette.panel and 0x00FFFFFF
+        val sheetTint = rgb or 0xB4000000.toInt()
+        val dockTint = rgb or 0xA6000000.toInt()
+        val radius = dp(26f).toFloat()
+
+        sheet.background = GlassDrawable(
+            blurred, metrics.widthPixels, metrics.heightPixels,
+            sheetTint, palette.hairline, radius, topOnly = true, density = metrics.density
+        )
+        dock.background = GlassDrawable(
+            blurred, metrics.widthPixels, metrics.heightPixels,
+            dockTint, palette.hairline, dp(22f).toFloat(), topOnly = false, density = metrics.density
+        )
+    }
+
+    /** Painted aurora, or the device's own wallpaper if the user picked it. */
+    private fun loadBackgroundSource() {
+        if (Prefs.background(this) == BackgroundSource.AURORA) {
+            aurora.setExternalImage(null)
+            return
+        }
+
+        lifecycleScope.launch {
+            val bitmap = withContext(Dispatchers.IO) { readSystemWallpaper() }
+            if (isFinishing || isDestroyed) return@launch
+            if (bitmap != null) {
+                aurora.setExternalImage(bitmap)
+                refreshGlass(force = true)
             }
         }
+    }
+
+    private fun readSystemWallpaper(): Bitmap? = try {
+        val drawable = WallpaperManager.getInstance(this).drawable
+        if (drawable == null) {
+            null
+        } else {
+            val intrinsicWidth = drawable.intrinsicWidth.coerceAtLeast(1)
+            val intrinsicHeight = drawable.intrinsicHeight.coerceAtLeast(1)
+            val scale = if (intrinsicWidth > MAX_WALLPAPER_WIDTH) {
+                MAX_WALLPAPER_WIDTH.toFloat() / intrinsicWidth
+            } else {
+                1f
+            }
+            val width = (intrinsicWidth * scale).roundToInt().coerceAtLeast(1)
+            val height = (intrinsicHeight * scale).roundToInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, width, height)
+            drawable.draw(canvas)
+            bitmap
+        }
+    } catch (t: Throwable) {
+        null
+    }
 
     // ---------------------------------------------------------------------- dock
 
-    /**
-     * Fills the taskbar with the most recently launched apps, falling back to the
-     * first few installed apps on a fresh install so the dock is never empty.
-     */
     private fun refreshDock() {
         lifecycleScope.launch {
             val recents = RecentsStore.keys(this@HomeActivity)
@@ -321,10 +397,6 @@ class HomeActivity : AppCompatActivity() {
         if (!drawerOpen) particles.setAnimating(true)
     }
 
-    /**
-     * Populates the grid at most once per process; the sheet animates immediately
-     * regardless, so a first-run PackageManager query never blocks the open.
-     */
     private fun ensureAppsLoaded() {
         if (appsRequested) return
         appsRequested = true
@@ -357,7 +429,6 @@ class HomeActivity : AppCompatActivity() {
 
     private fun launchApp(app: AppInfo) {
         if (AppLauncher.launch(this, app)) {
-            // The new app covers us; drop the drawer without an animation.
             drawerOpen = false
             backCallback.isEnabled = false
             hideDrawerImmediately()
@@ -379,5 +450,6 @@ class HomeActivity : AppCompatActivity() {
         const val SHEET_MS = 190L
         const val SCRIM_MS = 140L
         const val SCRIM_COLOR = 0xB305060A.toInt()
+        const val MAX_WALLPAPER_WIDTH = 1080
     }
 }

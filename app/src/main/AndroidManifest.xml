@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Normal permission: lets the customizer push the current theme to the system
+         wallpaper. No runtime prompt is required for it. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
     <!--
         Package visibility (Android 11+): a launcher only needs to see apps that
         expose a MAIN/LAUNCHER activity, so we declare that query instead of

@@ -12,6 +12,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
@@ -44,6 +45,8 @@ class AuroraView @JvmOverloads constructor(
     )
 
     private var palette: Palette? = null
+    private var external: Bitmap? = null
+    private var blurred: Bitmap? = null
     private var aurora: Bitmap? = null
     private val dst = Rect()
     private val blit = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -53,6 +56,31 @@ class AuroraView @JvmOverloads constructor(
         if (palette == newPalette) return
         palette = newPalette
         renderNow()
+    }
+
+    /**
+     * Paints a real photo instead of the aurora — used when the user picks the system
+     * wallpaper as the launcher background.
+     */
+    fun setExternalImage(bitmap: Bitmap?) {
+        if (external === bitmap) return
+        external = bitmap
+        renderNow()
+    }
+
+    /** The rendered wallpaper, for "apply theme as system wallpaper". */
+    fun snapshot(): Bitmap? = aurora?.takeIf { !it.isRecycled }
+
+    /**
+     * A small pre-blurred copy of the wallpaper for [GlassDrawable]. Cached, so the
+     * glass panels cost nothing after the first palette/size change.
+     */
+    fun blurredSnapshot(sampleWidth: Int = 150, radius: Int = 5): Bitmap? {
+        blurred?.let { if (!it.isRecycled) return it }
+        val current = snapshot() ?: return null
+        val result = Blur.blur(current, sampleWidth, radius)
+        blurred = result
+        return result
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -66,6 +94,9 @@ class AuroraView @JvmOverloads constructor(
         val h = height
         if (w <= 0 || h <= 0) return
         aurora?.recycle()
+        // Deliberately not recycled: live GlassDrawables may still be sampling it for
+        // a frame or two. It is ~200 KB and simply becomes garbage.
+        blurred = null
         aurora = render(w, h)
         invalidate()
     }
@@ -89,6 +120,31 @@ class AuroraView @JvmOverloads constructor(
 
         val w = bw.toFloat()
         val h = bh.toFloat()
+
+        val photo = external?.takeIf { !it.isRecycled }
+        if (photo != null) {
+            // Centre-crop the photo to fill the view, then fall through to the
+            // vignette/floor pass so text keeps its contrast.
+            val photoPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            val scale = max(w / photo.width, h / photo.height)
+            val srcWidth = w / scale
+            val srcHeight = h / scale
+            val left = (photo.width - srcWidth) / 2f
+            val top = (photo.height - srcHeight) / 2f
+            canvas.drawBitmap(
+                photo,
+                Rect(
+                    left.toInt().coerceIn(0, photo.width),
+                    top.toInt().coerceIn(0, photo.height),
+                    (left + srcWidth).toInt().coerceIn(1, photo.width),
+                    (top + srcHeight).toInt().coerceIn(1, photo.height)
+                ),
+                RectF(0f, 0f, w, h),
+                photoPaint
+            )
+            drawVignette(canvas, w, h)
+            return bitmap
+        }
 
         // 1. Base wash, with a midpoint blended between the two theme tones.
         val mid = blend(active.backgroundTop, active.backgroundBottom, 0.55f)
@@ -149,7 +205,13 @@ class AuroraView @JvmOverloads constructor(
         }
         canvas.drawRect(0f, 0f, w, h, bloom)
 
-        // 4. Vignette and floor fade, so the dock and the wordmark sit on quiet ground.
+        drawVignette(canvas, w, h)
+
+        return bitmap
+    }
+
+    /** Vignette and floor fade, so the dock and the wordmark sit on quiet ground. */
+    private fun drawVignette(canvas: Canvas, w: Float, h: Float) {
         val vignette = Paint().apply {
             shader = RadialGradient(
                 w * 0.5f, h * 0.42f, max(w, h) * 0.80f,
@@ -169,8 +231,6 @@ class AuroraView @JvmOverloads constructor(
             )
         }
         canvas.drawRect(0f, h * 0.70f, w, h, floor)
-
-        return bitmap
     }
 
     private fun blend(top: Int, bottom: Int, fraction: Float): Int {
