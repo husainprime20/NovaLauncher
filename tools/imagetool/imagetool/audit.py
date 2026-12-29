@@ -50,12 +50,27 @@ def _human(size):
     return f"{value:.1f} TB"
 
 
+def _prefix(session):
+    return getattr(session, "system_prefix", "") or ""
+
+
+BUILD_PROP_PATHS = ("/system/build.prop", "/system/system/build.prop", "/vendor/build.prop")
+
+
 def _read_props(session):
     props = {}
-    path = "/system/build.prop"
     if session.iso is not None:
         return props
-    if session.fs.resolve(path) is None:
+    path = None
+    for candidate in BUILD_PROP_PATHS:
+        full = _prefix(session) + candidate
+        try:
+            if session.fs.resolve(full) is not None:
+                path = full
+                break
+        except Exception:
+            continue
+    if path is None:
         return props
     try:
         data = session.read_text(path, limit=512 * 1024)
@@ -104,30 +119,35 @@ def audit(session) -> dict:
         report["notes"].append("ISO9660 image: browsing and extraction only.")
         return report
 
+    prefix = _prefix(session)
+    report["system_root"] = prefix + "/system"
     for path, description in INTERESTING:
+        full = prefix + path
         try:
-            info = session.fs.stat(path)
+            info = session.fs.stat(full)
         except Exception:
             info = None
         if info:
             report["exists"].append({
-                "path": path,
+                "path": full,
                 "description": description,
                 "type": info["type"],
                 "size": info.get("size", 0),
             })
 
     report["props"] = _read_props(session)
-    for path in ("/system/app", "/system/priv-app", "/product/app", "/system_ext/app"):
+    for path in (prefix + "/system/app", prefix + "/system/priv-app",
+                 prefix + "/product/app", prefix + "/system_ext/app"):
         count = _count_children(session, path)
         if count:
             report["packages"][path] = count
     try:
-        report["fonts"] = len(session.list_dir("/system/fonts"))
+        report["fonts"] = len(session.list_dir(prefix + "/system/fonts"))
     except Exception:
         report["fonts"] = 0
     try:
-        hosts = session.read_text("/system/etc/hosts", limit=2 * 1024 * 1024).get("text") or ""
+        hosts = session.read_text(prefix + "/system/etc/hosts",
+                                  limit=2 * 1024 * 1024).get("text") or ""
         report["hosts_entries"] = len([line for line in hosts.splitlines()
                                        if line.strip() and not line.strip().startswith("#")])
     except Exception:
@@ -155,6 +175,8 @@ def audit(session) -> dict:
 def format_report(report: dict) -> str:
     lines = []
     lines.append(f"IMAGE      {report['name']}  ({report['container']})")
+    if report.get("system_root"):
+        lines.append(f"ANDROID    {report['system_root']}")
     if report["size"]:
         lines.append(f"           {_human(report['size'])} total · {_human(report['free'])} free · "
                      f"{_human(report['block_size'])} blocks")

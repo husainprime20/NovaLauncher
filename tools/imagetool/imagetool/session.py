@@ -30,6 +30,7 @@ class Session:
         self.path = os.path.abspath(path)
         self.allow_write = writable
         self.iso = None
+        self.system_prefix = ""
         if looks_like_iso(self.path):
             # ISO9660 is browsable and extractable, never writable.
             self.iso = IsoImage(self.path)
@@ -42,6 +43,7 @@ class Session:
             return self.state()
         self.image = open_image(self.path, writable=writable)
         self.fs = Ext4(self.image, writable=writable)
+        self.system_prefix = debloat.detect_system_prefix(self.fs)
         self.writable = writable
         self.backup_path = None
         self.log = []
@@ -228,7 +230,7 @@ class Session:
         if self.iso is not None:
             return {"categories": {}, "items": [], "total": 0}
         fs = self.require_fs()
-        candidates = debloat.scan(fs)
+        candidates = debloat.scan(fs, self.system_prefix)
         return {
             "categories": debloat.CATEGORIES,
             "items": [c.as_dict() for c in candidates],

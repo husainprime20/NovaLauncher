@@ -812,7 +812,9 @@ class MainWindow(QMainWindow):
         stats = state["stats"]
         used = stats.get("used_bytes", 0)
         total = stats.get("total_bytes", 0) or 1
-        self.image_pill.setText(f"{state['container']} · {os.path.basename(state['path'])}")
+        prefix = getattr(self.session, "system_prefix", "") or ""
+        where = f" · system {prefix}/system" if prefix else ""
+        self.image_pill.setText(f"{state['container']} · {os.path.basename(state['path'])}{where}")
         if self.session.iso is not None:
             self.stats.setText(f"ISO9660\n{human(total)}\nlabel {stats.get('label') or '—'}")
             self.space_label.setText("read-only")

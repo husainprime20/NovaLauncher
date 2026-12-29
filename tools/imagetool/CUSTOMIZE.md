@@ -20,6 +20,10 @@ the `build.prop` values that matter, how many packages and fonts there are, how 
 hosts entries, how much is reclaimable by debloat, and how much free space is left for
 adding files.
 
+BlueStacks images keep everything under **`/android/system/...`** instead of `/system/...`;
+the tool detects that root itself (`ANDROID /android/system` in the report, and the same
+prefix in the image pill), so debloat and the report work on both layouts.
+
 ### What a BlueStacks `Root.vhd` holds
 
 | Path inside the image | What it controls | What this tool can do |

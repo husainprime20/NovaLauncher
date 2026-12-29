@@ -226,6 +226,49 @@ def test_extra_containers(root):
         check("vhdx write persisted", fs.read_file(fs.resolve("/hello.txt")) == b"vhdx works\n")
 
 
+def test_system_prefix(root):
+    """BlueStacks nests everything under /android — the tools must find it."""
+    print("nested system root (/android/system)")
+    mkfs = find_tool("mkfs.ext4")
+    if not mkfs:
+        skip("system prefix", "e2fsprogs not installed")
+        return
+    source = os.path.join(root, "bsroot")
+    for path in ("android/system/app/BookmarkProvider",
+                 "android/system/app/PrintSpooler",
+                 "android/system/priv-app/SystemUI",
+                 "android/system/priv-app/com.bluestacks.settings",
+                 "android/system/etc",
+                 "dataFS"):
+        os.makedirs(os.path.join(source, path), exist_ok=True)
+    for path in ("android/system/app/BookmarkProvider/BookmarkProvider.apk",
+                 "android/system/app/PrintSpooler/PrintSpooler.apk",
+                 "android/system/priv-app/SystemUI/SystemUI.apk",
+                 "android/system/priv-app/com.bluestacks.settings/com.bluestacks.settings.apk"):
+        with open(os.path.join(source, path), "w") as handle:
+            handle.write("x")
+    with open(os.path.join(source, "android/system/etc/hosts"), "w") as handle:
+        handle.write("127.0.0.1 localhost\n")
+    image = os.path.join(root, "bs.img")
+    with open(image, "wb") as handle:
+        handle.truncate(128 * 1024 * 1024)
+    subprocess.run([mkfs, "-q", "-b", "4096", "-I", "256", "-O",
+                    "extent,flex_bg,dir_index,sparse_super,metadata_csum,64bit", "-d", source, image],
+                   check=True, capture_output=True)
+    session = Session()
+    session.open(image, writable=False)
+    check("system root detected", session.system_prefix == "/android", repr(session.system_prefix))
+    keys = [item["key"] for item in session.scan()["items"]]
+    check("bloat found under the nested root",
+          any(key.endswith("/BookmarkProvider") for key in keys), str(keys))
+    check("core package still flagged risky",
+          any(item["risk"] == "risky" for item in session.scan()["items"]))
+    report = audit(session)
+    check("report uses the nested root", report.get("system_root") == "/android/system",
+          str(report.get("system_root")))
+    session.close()
+
+
 def test_audit(root):
     print("image report")
     image, _ = build_ext4_fixture(root)
@@ -369,6 +412,7 @@ def main():
         test_ext4(temp)
         test_write_ops(temp)
         test_indexed_directories(temp)
+        test_system_prefix(temp)
         test_audit(temp)
         test_containers(temp)
         test_extra_containers(temp)
