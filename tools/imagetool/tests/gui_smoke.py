@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Headless Qt smoke test: builds a window, opens an image, walks the tree.
+"""Headless Qt smoke test: opens a fixture, walks it, and proves the UI does not block.
 
-Run with QT_QPA_PLATFORM=offscreen. Saves gui-screenshot.png next to this file when
-the platform supports grabbing a widget.
+Run with QT_QPA_PLATFORM=offscreen. Saves gui-screenshot.png next to this file.
 """
 
 import os
@@ -21,6 +20,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from imagetool import qtgui  # noqa: E402
 
 failures = []
+BULK = 120  # extra app folders, so "does it freeze on a real tree?" is actually tested
 
 
 def check(name, condition, detail=""):
@@ -31,53 +31,80 @@ def check(name, condition, detail=""):
         print(f"  FAIL {name} {detail}")
 
 
+def wait_for(app, predicate, timeout=30.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        app.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.02)
+    app.processEvents()
+    return predicate()
+
+
 def main():
     fixture = os.path.join(HERE, "gui-fixture.img")
     if not os.path.exists(fixture):
-        if not build_fixture(fixture):
+        if not build_fixture(fixture, bulk=BULK):
             print("skipping GUI smoke test (no e2fsprogs)")
             return 0
 
     app = QApplication([])
     app.setStyleSheet(qtgui.APP_QSS)
     window = qtgui.MainWindow()
-    window.resize(1360, 840)
+    window.resize(1420, 880)
     window.show()
+
+    started = time.perf_counter()
     window.open_image(fixture)
+    elapsed = time.perf_counter() - started
+    check("opening an image returns immediately", elapsed < 0.5, f"{elapsed:.2f}s")
 
-    deadline = time.time() + 30
-    while time.time() < deadline and window.table.rowCount() == 0:
-        app.processEvents()
-        time.sleep(0.05)
-    check("window lists root", window.table.rowCount() >= 3, str(window.table.rowCount()))
+    check("root listing appears", wait_for(app, lambda: window.table.rowCount() >= 3),
+          str(window.table.rowCount()))
 
+    started = time.perf_counter()
     window.navigate("/system/app")
-    app.processEvents()
-    check("system/app listed", window.table.rowCount() >= 4, str(window.table.rowCount()))
+    listed = wait_for(app, lambda: window.cwd == "/system/app" and window.table.rowCount() > BULK)
+    check("large folder lists quickly", listed and (time.perf_counter() - started) < 5.0,
+          f"{time.perf_counter() - started:.2f}s, rows={window.table.rowCount()}")
+
+    entries = window.session.list_dir("/system/app")
+    started = time.perf_counter()
+    window.session.list_dir("/system/app")
+    direct = time.perf_counter() - started
+    check("one listing reads one inode per entry", direct < 0.5, f"{direct:.3f}s for {len(entries)} entries")
+    check("no implicit recursive sizes", all(e["size"] == 0 for e in entries if e["type"] == "dir"))
+
     window.table.clearSelection()
     window.table.selectRow(0)
-    app.processEvents()
-    check("selection resolves", window.selected_entry() is not None, str(window.selected_entry()))
+    wait_for(app, lambda: window.selected_entry() is not None)
+    check("selection resolves", window.selected_entry() is not None)
 
-    dialog = qtgui.DebloatDialog(window.session, window)
-    check("debloat finds packages", dialog.tree.topLevelItemCount() >= 2,
-          str(dialog.tree.topLevelItemCount()))
-    prechecked = len(dialog.selected_paths())
-    check("debloat preselects safe items only", prechecked > 0, str(prechecked))
+    window.show_page(1)
+    window.load_debloat()
+    ok = wait_for(app, lambda: len(window.debloat_checks) >= 2, timeout=30)
+    check("debloat page fills", ok, str(len(window.debloat_checks)))
+    check("safe items preselected", any(c.isChecked() for c in window.debloat_checks))
+    check("apply enabled with a selection", window.apply_btn.isEnabled())
+
+    window.show_page(2)
+    app.processEvents()
+    check("convert page present", window.export_status is not None)
 
     search = qtgui.SearchDialog(window.session, window)
     search.query.setText("chrome")
     search.run_search()
     check("search finds Chrome", search.results.count() >= 1, str(search.results.count()))
 
+    window.show_page(0)
     window.navigate("/system/etc")
-    app.processEvents()
+    wait_for(app, lambda: window.cwd == "/system/etc")
     window.table.clearSelection()
     window.table.selectRow(0)
-    app.processEvents()
-    check("text preview loads", bool(window.editor.toPlainText()),
-          f"rows={window.table.rowCount()} meta={window.preview_meta.text()[:60]!r} "
-          f"text={window.editor.toPlainText()[:20]!r}")
+    ok = wait_for(app, lambda: bool(window.editor.toPlainText()))
+    check("text preview loads", ok,
+          f"rows={window.table.rowCount()} meta={window.preview_meta.text()[:60]!r}")
 
     mode = window.session.chmod("/system/etc/hosts", 0o644)
     check("permissions editable", mode & 0o7777 == 0o644, oct(mode))
@@ -87,6 +114,8 @@ def main():
 
     shot = os.path.join(HERE, "gui-screenshot.png")
     app.processEvents()
+    window.show_page(0)
+    wait_for(app, lambda: window.table.rowCount() > 0)
     pixmap = window.grab()
     if pixmap.isNull():
         print("  note: this Qt platform cannot grab a pixmap; skipping the screenshot")
@@ -113,7 +142,6 @@ if __name__ == "__main__":
         print(detail)
         with open(os.path.join(HERE, "gui-error.txt"), "w") as handle:
             handle.write(detail)
-        first = detail.strip().splitlines()[-1]
-        print(f"::error title=GUI smoke test crashed::{first}")
+        print(f"::error title=GUI smoke test crashed::{detail.strip().splitlines()[-1]}")
         code = 1
     sys.exit(code)

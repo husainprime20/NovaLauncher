@@ -43,6 +43,15 @@ py -3 start_gui.py
 or double-click `START-WINDOWS.cmd`. The command line tool needs no extra packages at
 all: `py -3 -m imagetool --help`.
 
+## Why it never freezes
+
+Every filesystem call runs on one serialised background worker, so the window keeps
+painting while the disk is being read or written. Directory listings read one inode per
+entry and **never** compute recursive folder sizes behind your back — that is what used
+to make big `/system/app` trees feel stuck. Backups, debloat scans, conversions, saves
+and permission changes all run in the background too, with a progress bar in the status
+strip and a toast when they finish.
+
 ## What the app does
 
 | Operation | How |

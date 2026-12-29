@@ -15,7 +15,7 @@ def find_tool(name):
     return None
 
 
-def build(path: str, size_mb: int = 128) -> bool:
+def build(path: str, size_mb: int = 128, bulk: int = 0) -> bool:
     mkfs, debugfs = find_tool("mkfs.ext4"), find_tool("debugfs")
     if not (mkfs and debugfs):
         print("e2fsprogs not available; cannot build a fixture", file=sys.stderr)
@@ -45,6 +45,9 @@ def build(path: str, size_mb: int = 128) -> bool:
         lines += [f"mkdir /system/priv-app/{package}",
                   f"write {payload} /system/priv-app/{package}/{package}.apk"]
     lines += ["mkdir /product/app/Photos", f"write {payload} /product/app/Photos/Photos.apk"]
+    for index in range(bulk):
+        lines += [f"mkdir /system/app/Bulk{index}",
+                  f"write {payload} /system/app/Bulk{index}/Bulk{index}.apk"]
     with open(script, "w") as handle:
         handle.write("\n".join(lines) + "\n")
     subprocess.run([debugfs, "-w", "-f", script, path], check=True, capture_output=True)

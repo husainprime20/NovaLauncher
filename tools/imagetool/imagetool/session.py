@@ -127,44 +127,66 @@ class Session:
 
     # ------------------------------------------------------------ navigation
 
-    def list_dir(self, path: str):
+    def list_dir(self, path: str, with_sizes: bool = False):
+        """Fast directory listing.
+
+        Sizes come straight from the inode that the directory entry points at, so a
+        listing costs one inode read per entry — no path re-resolution and, by
+        default, no recursive walking. Recursive folder sizes are opt-in
+        (`with_sizes=True`) because they are expensive on a real system image.
+        """
         if self.iso is not None:
             entries = []
             for entry in self.iso.list_dir(path):
                 child = path.rstrip("/") + "/" + entry["name"]
-                try:
-                    size = self.iso.stat(child)["size"]
-                except Exception:
-                    size = 0
+                size = 0
+                if entry["type"] == "file":
+                    try:
+                        size = self.iso.stat(child)["size"]
+                    except Exception:
+                        size = 0
                 entries.append({"name": entry["name"], "path": child, "type": entry["type"],
-                                "size": size if entry["type"] == "file" else 0,
-                                "ino": entry["ino"]})
+                                "size": size, "mode": None, "ino": entry["ino"]})
             entries.sort(key=lambda e: (e["type"] != "dir", e["name"].lower()))
             return entries
+
         fs = self.require_fs()
         ino = fs.resolve(path)
         if ino is None:
             raise Ext4Error(f"not found: {path}")
+        children = fs.list_dir(ino)
+        size_cache = {}
         entries = []
-        for entry in fs.list_dir(ino):
-            child = path.rstrip("/") + "/" + entry["name"]
+        base = path.rstrip("/")
+        for entry in children:
+            child = base + "/" + entry["name"]
             size = 0
-            if entry["type"] == "dir":
+            mode = None
+            try:
+                inode = fs.read_inode(entry["ino"])
+                mode = fs.inode_mode(inode)
+                if entry["type"] != "dir":
+                    size = fs.inode_size_bytes(inode)
+            except Exception:
+                pass
+            if entry["type"] == "dir" and with_sizes:
                 size = debloat._dir_size(fs, child)
-            else:
-                try:
-                    size = fs.stat(child)["size"]
-                except Exception:
-                    size = 0
             entries.append({
                 "name": entry["name"],
                 "path": child,
                 "type": entry["type"],
                 "size": size,
+                "mode": mode,
                 "ino": entry["ino"],
             })
         entries.sort(key=lambda e: (e["type"] != "dir", e["name"].lower()))
         return entries
+
+    def folder_size(self, path: str) -> int:
+        """Recursive size of one folder — run this off the UI thread."""
+        if self.iso is not None:
+            return 0
+        return debloat._dir_size(self.require_fs(), path)
 
     def read_text(self, path: str, limit: int = 200_000):
         if self.iso is not None:
