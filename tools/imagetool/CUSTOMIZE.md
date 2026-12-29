@@ -11,6 +11,34 @@ Two file paths matter:
 /data          app data and settings (in Data.vhd / Data.vdi on newer builds)
 ```
 
+## Start here: look before you touch
+
+**Toolbar → Image report… (Ctrl+I)**, or `py -3 -m imagetool audit Root.vhd`.
+
+It prints what that particular image actually contains — which of the paths below exist,
+the `build.prop` values that matter, how many packages and fonts there are, how many
+hosts entries, how much is reclaimable by debloat, and how much free space is left for
+adding files.
+
+### What a BlueStacks `Root.vhd` holds
+
+| Path inside the image | What it controls | What this tool can do |
+|---|---|---|
+| `/system/app/*`, `/system/priv-app/*` | preinstalled apps, launcher, system services | delete, disable (rename `.apk` → `.apk.off`), add your own APK, set `644` |
+| `/system/etc/hosts` | DNS blocking, ad/telemetry domains | replace with a blocklist (grows automatically) |
+| `/system/build.prop` | device model, locale, density, debug/secure flags | edit in place; grows when your text is longer |
+| `/system/etc/permissions/*.xml` | which privileged permissions an app may hold | add `privapp-permissions-<pkg>.xml` |
+| `/system/fonts/` | every font Android renders | replace a same-named TTF, add new ones |
+| `/system/media/bootanimation.zip` | boot animation (if this build uses one) | replace |
+| `/system/media/audio/{ringtones,notifications,alarms}/` | sound packs | add files, `644` |
+| `/system/bin`, `/system/xbin` | su and helper binaries | add, replace, `chmod 755` |
+| `/system/etc/init.d` | boot scripts — only run if the kernel supports it | add (no promise it executes) |
+| `/system/framework/*.jar` | core framework | **do not touch** — signature/boot breaker |
+
+`Data.vhd` / `Data.vdi` (a separate file next to `Root.vhd`) is where `/data` lives:
+app data, settings databases. This tool can delete folders there (that resets an app)
+but cannot edit SQLite databases.
+
 ---
 
 ## 1. Kill ads and telemetry (the highest-value tweak)

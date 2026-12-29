@@ -6,6 +6,7 @@ import os
 import sys
 
 from .container import build_dynamic_vhd, build_sparse, build_vdi, build_vhdx, open_image
+from .audit import audit, format_report
 from .ext4 import Ext4
 from .session import Session
 
@@ -51,6 +52,13 @@ def cmd_cat(args):
         fs = Ext4(img)
         data = fs.read_file(fs.resolve(args.path), limit=args.limit)
         sys.stdout.write(data.decode("utf-8", "replace"))
+
+
+def cmd_audit(args):
+    session = Session()
+    session.open(args.image, writable=False)
+    print(format_report(audit(session)))
+    session.close()
 
 
 def cmd_scan(args):
@@ -224,6 +232,10 @@ def main(argv=None):
     p.add_argument("path")
     p.add_argument("--limit", type=int, default=1 << 20)
     p.set_defaults(func=cmd_cat)
+
+    p = sub.add_parser("audit", help="report what is inside the image and what can be changed")
+    p.add_argument("image")
+    p.set_defaults(func=cmd_audit)
 
     p = sub.add_parser("scan", help="list bloat candidates found on the image")
     p.add_argument("image")

@@ -326,6 +326,8 @@ class MainWindow(QMainWindow):
         self.a_convert = self._act("Convert", lambda: self.show_page(2), "Ctrl+Shift+E")
         self.a_refresh = self._act("Refresh", self.refresh, "F5")
         self.a_simplify = self._act("Simplify folder index", self.simplify, None)
+        self.a_report = self._act("Image report…", self.show_report, "Ctrl+I",
+                                  "What is inside this image and what can be changed")
         self.a_readonly = self._act("Read-only mode", self.toggle_readonly)
         self.a_readonly.setCheckable(True)
         self.a_about = self._act("Limits & formats", self.about)
@@ -346,7 +348,8 @@ class MainWindow(QMainWindow):
                        self.a_delete, self.a_search, self.a_refresh):
             edit_menu.addAction(action)
         tools_menu = bar.addMenu("Tools")
-        for action in (self.a_debloat, self.a_simplify, self.a_readonly, self.a_about):
+        for action in (self.a_debloat, self.a_simplify, self.a_report, self.a_readonly,
+                       self.a_about):
             tools_menu.addAction(action)
 
     def _build_shell(self):
@@ -451,6 +454,11 @@ class MainWindow(QMainWindow):
         self.used.setTextVisible(False)
         self.used.setFixedHeight(4)
         stats_card.body.addWidget(self.used)
+        self.report_btn = QPushButton("Image report…")
+        self.report_btn.setObjectName("ghost")
+        self.report_btn.clicked.connect(self.show_report)
+        self.report_btn.setEnabled(False)
+        stats_card.body.addWidget(self.report_btn)
         column.addWidget(stats_card)
 
         column.addSpacing(8)
@@ -734,9 +742,10 @@ class MainWindow(QMainWindow):
     def _set_image_actions(self, enabled: bool):
         for action in (self.a_backup, self.a_add, self.a_mkdir, self.a_extract, self.a_replace,
                        self.a_rename, self.a_perm, self.a_delete, self.a_search,
-                       self.a_refresh, self.a_simplify):
+                       self.a_refresh, self.a_simplify, self.a_report):
             action.setEnabled(enabled)
         self.btn_backup.setEnabled(enabled)
+        self.report_btn.setEnabled(enabled)
         self.save_btn.setEnabled(enabled)
 
     def run_bg(self, fn, on_done, label="Working…", error=None, *args, **kwargs):
@@ -1171,6 +1180,41 @@ class MainWindow(QMainWindow):
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
         if box.exec() == QMessageBox.Yes:
             self.simplify()
+
+    def show_report(self):
+        if not self.session.path:
+            self.show_toast("Open an image first", error=True)
+            return
+
+        def build():
+            from .audit import audit, format_report
+            return format_report(audit(self.session))
+
+        self.run_bg(build, self._show_report_text, "Inspecting image…", None)
+
+    def _show_report_text(self, text: str):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Image report — " + os.path.basename(self.session.path or ""))
+        dialog.resize(760, 620)
+        layout = QVBoxLayout(dialog)
+        header = QLabel("Everything this tool found inside the image, and what it can change.")
+        header.setObjectName("subtle")
+        layout.addWidget(header)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setPlainText(text)
+        layout.addWidget(view, 1)
+        buttons = QHBoxLayout()
+        copy = QPushButton("Copy")
+        copy.clicked.connect(lambda: QApplication.clipboard().setText(text))
+        close = QPushButton("Close")
+        close.setObjectName("primary")
+        close.clicked.connect(dialog.accept)
+        buttons.addStretch(1)
+        buttons.addWidget(copy)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+        dialog.exec()
 
     def search(self):
         dialog = SearchDialog(self.session, self)

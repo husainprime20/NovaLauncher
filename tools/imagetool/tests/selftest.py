@@ -20,6 +20,8 @@ from imagetool.container import (build_dynamic_vhd, build_sparse, build_vdi,  # 
 from imagetool.ext4 import Ext4  # noqa: E402
 from imagetool.iso9660 import IsoImage  # noqa: E402
 from imagetool import debloat  # noqa: E402
+from imagetool.audit import audit, format_report  # noqa: E402
+from imagetool.session import Session  # noqa: E402
 
 FAILURES = []
 SKIPS = []
@@ -224,6 +226,26 @@ def test_extra_containers(root):
         check("vhdx write persisted", fs.read_file(fs.resolve("/hello.txt")) == b"vhdx works\n")
 
 
+def test_audit(root):
+    print("image report")
+    image, _ = build_ext4_fixture(root)
+    if image is None:
+        skip("audit", "e2fsprogs not installed")
+        return
+    session = Session()
+    session.open(image, writable=False)
+    report = audit(session)
+    text = format_report(report)
+    check("report finds the system tree",
+          any(item["path"] == "/system/app" for item in report["exists"]))
+    check("report counts packages", report["packages"].get("/system/app", 0) >= 1,
+          str(report["packages"]))
+    check("report counts hosts lines", report["hosts_entries"] >= 1)
+    check("report finds bloat", report["bloat_items"] >= 1, str(report["bloat_items"]))
+    check("report renders", "CHANGEABLE NOW" in text and "PRESENT ON THIS IMAGE" in text)
+    session.close()
+
+
 def test_containers(root):
     print("containers")
     mkfs = find_tool("mkfs.ext4")
@@ -347,6 +369,7 @@ def main():
         test_ext4(temp)
         test_write_ops(temp)
         test_indexed_directories(temp)
+        test_audit(temp)
         test_containers(temp)
         test_extra_containers(temp)
         test_iso(temp)
